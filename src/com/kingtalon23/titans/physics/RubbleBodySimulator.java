@@ -144,6 +144,34 @@ public final class RubbleBodySimulator {
             return ((y - y0) * nz + z - z0) * nx + x - x0;
         }
 
+        int gridX0() {
+            return x0;
+        }
+
+        int gridY0() {
+            return y0;
+        }
+
+        int gridZ0() {
+            return z0;
+        }
+
+        int gridNx() {
+            return nx;
+        }
+
+        int gridNy() {
+            return ny;
+        }
+
+        int gridNz() {
+            return nz;
+        }
+
+        int[] gridCells() {
+            return cell;
+        }
+
         private static Vector3d main(
                 double xx, double yy, double zz, double xy, double xz, double yz, Vector3d not) {
             Vector3d v = not == null ? new Vector3d(0.31, 1, 0.47) : new Vector3d(0.9, -0.3, 0.6);
@@ -371,7 +399,7 @@ public final class RubbleBodySimulator {
     private final Set<Long> apart = new HashSet<>();
     private final List<Touch> touches = new ArrayList<>();
     private int used;
-    private double calm;
+    double calm;
 
     void changedSupport() {
         calm = 0;
@@ -463,6 +491,7 @@ public final class RubbleBodySimulator {
     }
 
     final List<Kinematic> kinematics = new ArrayList<>();
+    boolean joltStepped;
 
     boolean afloat() {
         for (Body b : bodies)
@@ -920,16 +949,18 @@ public final class RubbleBodySimulator {
 
     boolean atRest() {
         for (Joint j : joints) if (!j.open) return false;
+        if (time < 2.2) return false;
         if (far != null
                 && stands() > 40
                 && bodies.contains(near)
                 && bodies.contains(far)
                 && time < 2.5 * limit) return false;
         for (Body b : bodies) {
-            if (b.v.length() > 0.22 || b.w.length() > 0.14) return false;
-            if (b.quiet < 45 || b.isLong() && b.rise() > 50 && time < 2.5 * limit) return false;
+            if (!b.touching && time < 3.5) return false;
+            if (b.v.length() > 0.18 || b.w.length() > 0.10) return false;
+            if (b.quiet < 60 || b.isLong() && b.rise() > 50 && time < 2.5 * limit) return false;
         }
-        return calm > 1.8 * Math.sqrt(scale) || true;
+        return calm >= 2.0 * Math.sqrt(scale);
     }
 
     boolean tooLong() {

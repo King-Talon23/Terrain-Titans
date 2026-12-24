@@ -51,8 +51,8 @@ public final class StructuralMechanicsSolver {
 
     static int groundResponse(double force, boolean softSurface) {
         if (force < 7.0) return 0;
-        if (force < 22.0) return 1;
-        if (force < 60.0) return softSurface ? 3 : 2;
+        if (force < 20.0) return 1;
+        if (force < 55.0) return softSurface ? 2 : 1;
         return force >= 120.0 ? 4 : 3;
     }
 
