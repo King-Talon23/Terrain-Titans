@@ -48,7 +48,7 @@ public final class TitanPart {
         void pose(float dt);
     }
 
-    FootContactSolver sole;
+    public FootContactSolver sole;
     public final String name;
     public final TitanPart parent;
     public final Vector3d offset;

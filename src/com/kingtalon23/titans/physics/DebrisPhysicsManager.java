@@ -74,7 +74,9 @@ public final class DebrisPhysicsManager {
     }
 
     boolean running, settling;
-    int ticks, waited, hold;
+    int ticks, waited, hold, alignTicks;
+
+    final Map<RubbleBodySimulator.Body, Quaterniond> alignTargets = new IdentityHashMap<>();
 
     String held;
 
@@ -671,6 +673,51 @@ public final class DebrisPhysicsManager {
         crumbles.removeIf(c -> !c.w.isAlive() || c.w == w && c.tick(w.getEntityStore().getStore()));
     }
 
+    static boolean crumbleSmallestShard(World w, int maxBlocks) {
+        DebrisPhysicsManager best = null;
+        int bestBlocks = maxBlocks;
+        for (DebrisPhysicsManager f : new ArrayList<>(all)) {
+            if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty()) continue;
+            int n = 0;
+            for (RubbleBodySimulator.Body b : f.bodies.values()) n += b.n;
+            if (n < bestBlocks) {
+                bestBlocks = n;
+                best = f;
+            }
+        }
+        if (best == null) return false;
+        best.settling = true;
+        DebrisPhysicsManager victim = best;
+        SafeExecutor.on(w, () -> victim.splinters("grid-pool tiny shard eviction"));
+        return true;
+    }
+
+    static boolean forceSettleOldest(World w) {
+        DebrisPhysicsManager best = null;
+        double bestScore = -1e18;
+        for (DebrisPhysicsManager f : new ArrayList<>(all)) {
+            if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty()) continue;
+            double speed = 0;
+            for (RubbleBodySimulator.Body b : f.bodies.values())
+                speed = Math.max(speed, b.v.length());
+            double score = f.ticks - speed * 8.0;
+            if (score > bestScore) {
+                bestScore = score;
+                best = f;
+            }
+        }
+        if (best == null) return false;
+        best.settling = true;
+        DebrisPhysicsManager victim = best;
+        SafeExecutor.on(w, victim::settle);
+        return true;
+    }
+
+    public static void clear() {
+        all.clear();
+        crumbles.clear();
+    }
+
     long at = Long.MIN_VALUE;
 
     BlockSection section;
@@ -745,37 +792,48 @@ public final class DebrisPhysicsManager {
             }
         if (death != null) death.tick();
         else RubbleBodySimulator.letGo(r);
-        if (whole == null && ticks % 2 == 0) {
-            Vector3d sep = new Vector3d();
-            for (RubbleBodySimulator.Body b : bodies.values()) {
-                double br = Math.max(1.5, Math.cbrt(Math.max(1, b.n)) * 0.62);
-                for (TitanPart tp : TitanEngine.parts) {
-                    if (tp.grid == null
-                            || (tp.state != State.ATTACHED && tp.state != State.HOVER)
-                            || tp.blocks.size() < 20) continue;
-                    TitanPart tr = TitanEngine.root(tp);
-                    if (tr.walker == null
-                            || tr.walker.asleep()
-                            || (tr.walker.shape != null
-                                    && tr.walker.shape.kind == TitanSpecies.SLOTH)) continue;
-                    double rad = Math.max(2.2, Math.cbrt(tp.blocks.size()) * 0.58) + br;
-                    sep.set(b.x).sub(tp.pos);
-                    double d2 = sep.lengthSquared();
-                    if (d2 < rad * rad && d2 > 1e-4) {
-                        double d = Math.sqrt(d2);
-                        sep.div(d);
-                        double pushV = Math.max(3.2, tr.walker.speed() * 1.8 + 2.8);
-                        b.v.fma(pushV * 0.45, sep);
-                        b.v.y = Math.max(b.v.y, 1.4 + pushV * 0.2);
-                        b.w.add(
-                                sep.z * 0.35,
-                                (TitanEngine.rng.nextDouble() - 0.5) * 0.4,
-                                -sep.x * 0.35);
-                        b.quiet = 0;
-                        r.changedSupport();
-                        r.limit = Math.max(r.limit, r.time + 3.0);
+        r.kinematics.clear();
+        if (whole == null) {
+            Vector3d kVel = new Vector3d(), kAng = new Vector3d();
+            Quaterniond dq = new Quaterniond();
+            for (TitanPart tp : TitanEngine.parts) {
+                if (tp.grid == null
+                        || (tp.state != State.ATTACHED && tp.state != State.HOVER)
+                        || tp.blocks.size() < 15) continue;
+                TitanPart tr = TitanEngine.root(tp);
+                if (tr.walker == null
+                        || tr.walker.asleep()
+                        || (tr.walker.shape != null && tr.walker.shape.kind == TitanSpecies.SLOTH))
+                    continue;
+                double kRad = Math.max(2.5, Math.cbrt(tp.blocks.size()) * 1.15);
+                boolean nearAny = false;
+                for (RubbleBodySimulator.Body b : bodies.values()) {
+                    double reach = b.radius + kRad + 2.0;
+                    if (b.x.distanceSquared(tp.pos) <= reach * reach) {
+                        nearAny = true;
+                        break;
                     }
                 }
+                if (!nearAny) continue;
+                double dt = tp.poseInterval > 1e-4 ? tp.poseInterval : 1.0 / 30.0;
+                kVel.set(tp.pos).sub(tp.previousPos).div(dt);
+                dq.set(tp.rot).mul(new Quaterniond(tp.previousRot).conjugate()).normalize();
+                double ang = 2.0 * Math.acos(Math.max(-1.0, Math.min(1.0, Math.abs(dq.w))));
+                double sinHalf = Math.sqrt(Math.max(0, 1.0 - dq.w * dq.w));
+                if (sinHalf > 1e-5 && ang > 1e-5) {
+                    double s = (dq.w < 0 ? -ang : ang) / (sinHalf * dt);
+                    kAng.set(dq.x * s, dq.y * s, dq.z * s);
+                } else kAng.zero();
+                final TitanPart partRef = tp;
+                r.kinematics.add(
+                        new RubbleBodySimulator.Kinematic(
+                                tp.pos,
+                                tp.rot,
+                                kVel,
+                                kAng,
+                                tp.pivot,
+                                kRad,
+                                (lx, ly, lz) -> partRef.blockAt(lx, ly, lz) > 0));
             }
         }
         leans = false;
@@ -937,6 +995,30 @@ public final class DebrisPhysicsManager {
         if (whole == null
                 && !r.afloat()
                 && ((death == null || death.done()) && r.atRest() || r.tooLong())) {
+            if (!r.tooLong() && alignTicks < 10) {
+                if (alignTicks == 0) {
+                    alignTargets.clear();
+                    for (RubbleBodySimulator.Body b : bodies.values())
+                        alignTargets.put(
+                                b,
+                                com.kingtalon23.titans.physics.TerrainFracturePlanner.nearestOrtho(
+                                        b.q));
+                }
+                alignTicks++;
+                double alpha = alignTicks / 10.0;
+                for (Map.Entry<TitanPart, RubbleBodySimulator.Body> e : bodies.entrySet()) {
+                    RubbleBodySimulator.Body b = e.getValue();
+                    Quaterniond target = alignTargets.get(b);
+                    if (target != null) {
+                        b.q.slerp(target, alpha).normalize();
+                        b.v.zero();
+                        b.w.zero();
+                        e.getKey().rot.set(b.q);
+                        e.getKey().pos.set(b.world(e.getKey().pivot));
+                    }
+                }
+                return;
+            }
             settling = true;
             SafeExecutor.on(w, this::settle);
         }

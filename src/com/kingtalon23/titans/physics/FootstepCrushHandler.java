@@ -459,7 +459,7 @@ public final class FootstepCrushHandler {
 
     private static final List<Crack> cracks = new ArrayList<>();
 
-    public static void step(
+    static void step(
             World w, TitanPart root, @Nullable KinematicRig.Limb l, Vector3d at, double run) {
         TitanBody k = root.walker;
         if (k == null || TitanCombatController.nearSpawn(w, at)) return;

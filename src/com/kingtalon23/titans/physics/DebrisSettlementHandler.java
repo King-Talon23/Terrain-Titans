@@ -25,11 +25,6 @@ import java.util.Set;
 public final class DebrisSettlementHandler {
     record Green(TitanPart p, TitanPart.Cell c, Map<Long, int[]> where) {}
 
-    public static void clear() {
-        all.clear();
-        crumbles.clear();
-    }
-
     static final class Crumble {
         final World w;
         final String name;

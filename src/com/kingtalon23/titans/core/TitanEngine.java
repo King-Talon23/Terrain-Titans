@@ -72,6 +72,7 @@ import com.kingtalon23.titans.physics.DebrisPhysicsManager;
 import com.kingtalon23.titans.physics.DebrisSettlementHandler;
 import com.kingtalon23.titans.physics.DebrisSnapshotManager;
 import com.kingtalon23.titans.physics.DeckLoadSolver;
+import com.kingtalon23.titans.physics.DestructibleTerrain;
 import com.kingtalon23.titans.physics.FootContactSolver;
 import com.kingtalon23.titans.physics.FootstepCrushHandler;
 import com.kingtalon23.titans.physics.LooseVoxelSplitter;
@@ -1591,7 +1592,8 @@ public final class TitanEngine {
                             + " part(s) that were in it are forgotten here");
             parts.clear();
             slices.clear();
-            DebrisSettlementHandler.clear();
+            DebrisPhysicsManager.clear();
+            DestructibleTerrain.closed(w);
             SilkWebTrap.closed(w);
             EmberProjectile.closed(w);
             ParkedTitanStore.closed(w);
@@ -1720,6 +1722,7 @@ public final class TitanEngine {
             CombatMoveSelector.waves(w, store, dt);
             at = PerformanceProfiler.lap("falling parts and waves", at);
             separateTitans();
+            DestructibleTerrain.tick(w);
             for (TitanPart p : parts)
                 if (p.waking != null) p.waking.pose(dt);
                 else if (p.walker != null && p.state == State.HOVER) walkTick(store, w, p, dt);
@@ -1758,7 +1761,7 @@ public final class TitanEngine {
                 write(store, p);
             }
             at = PerformanceProfiler.lap("placing the parts", at);
-            TerrainImpactHandler.tick(w);
+            DestructibleTerrain.tick(w);
             at = PerformanceProfiler.lap("what its limbs run into", at);
             InteriorRoomManager.tick(w, store);
             healTick(store, dt);
@@ -1927,12 +1930,12 @@ public final class TitanEngine {
                                             root.className,
                                             1,
                                             root);
-                                    FootstepCrushHandler.step(
+                                    DestructibleTerrain.footstep(
                                             w,
                                             root,
                                             null,
                                             new Vector3d(k.middle().x, at.y, k.middle().z),
-                                            0);
+                                            1.5);
                                     for (int i = 0; i < 14; i++) {
                                         double a = i * Math.PI / 7;
                                         SleepingTitanManager.dust(
@@ -1984,7 +1987,7 @@ public final class TitanEngine {
         Store<EntityStore> es = w.getEntityStore().getStore();
         double s = root.walker.scale;
         if (root.walker.shape.kind == TitanSpecies.SLOTH) return;
-        FootstepCrushHandler.step(w, root, l, l.at, run);
+        DestructibleTerrain.footstep(w, root, l, l.at, run);
         if (run >= 3.0) {
             TerrainImpactHandler.blow(w, root, new Vector3d(l.at), 13.5 * s, s);
             if (root.fight != null) root.fight.stompImpact(new Vector3d(l.at));
@@ -2111,7 +2114,8 @@ public final class TitanEngine {
         at = PerformanceProfiler.lap("of that mind and fight", at);
         if (k.held) return;
         double up = k.climbs() * k.scale + 4, down = Math.max(up + 4, 64 * k.scale + 48);
-        k.moves(dt, land(w, up, down));
+        float effDt = (float) (dt * k.recoilDtFactor(dt));
+        k.moves(effDt, land(w, up, down));
         PerformanceProfiler.lap("of that body", at);
         p.pos.set(k.root.pos);
         p.restRot.rotationY(-swayYaw).mul(k.root.rot);
@@ -2122,7 +2126,7 @@ public final class TitanEngine {
                         if (p.walker == k)
                             for (KinematicRig.Limb l : k.limbs())
                                 if (l.end != null && l.alive() && (!l.swinging || l.contact))
-                                    FootstepCrushHandler.step(w, p, l, l.at, 0);
+                                    DestructibleTerrain.footstep(w, p, l, l.at, 0);
                     });
         p.stood = k.upright();
         if (k instanceof BipedalWalker wk) FluidStreamJet.tick(es, w, p, wk, dt);
@@ -2140,7 +2144,7 @@ public final class TitanEngine {
         double power = KinematicRig.clamp(drop / 18.0, 0.5, 2.2);
         SleepingTitanManager.effect(
                 es, "crash", at, power, k.scale, root.name, root.className, 1, root);
-        FootstepCrushHandler.step(w, root, null, new Vector3d(at.x, at.y, at.z), power * 2.0);
+        DestructibleTerrain.footstep(w, root, null, new Vector3d(at.x, at.y, at.z), power * 2.0);
         TerrainImpactHandler.blow(
                 w,
                 root,
@@ -2566,7 +2570,7 @@ public final class TitanEngine {
         }
         parts.clear();
         asked.clear();
-        DebrisSettlementHandler.clear();
+        DebrisPhysicsManager.clear();
         TitanCombatController.clear();
         InteriorRoomManager.clear();
         if (world != null) {

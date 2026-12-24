@@ -43,8 +43,36 @@ public abstract class TitanBody {
     public double brisk = 1;
     public double waited;
     public double low, leanIn;
+    double recoilTimer, recoilScale = 1.0;
     public final ImpactReflexController reflex;
     public boolean started;
+
+    public void applyRecoil(Vector3d pushBack, double strength) {
+        double s = KinematicRig.clamp(strength, 0.1, 0.65);
+        recoilScale = Math.min(recoilScale, 1.0 - s);
+        recoilTimer = Math.max(recoilTimer, 0.22 + 0.28 * s);
+        if (pushBack != null && pushBack.lengthSquared() > 1e-6) {
+            Vector3d d = new Vector3d(pushBack.x, 0, pushBack.z);
+            if (d.lengthSquared() > 1e-6) {
+                d.normalize().mul(0.18 * s);
+                root.pos.add(d);
+            }
+        }
+    }
+
+    public double recoilDtFactor(double dt) {
+        if (recoilTimer <= 0) {
+            recoilScale = 1.0;
+            return 1.0;
+        }
+        recoilTimer = Math.max(0, recoilTimer - dt);
+        if (recoilTimer <= 0) {
+            recoilScale = 1.0;
+            return 1.0;
+        }
+        recoilScale = Math.min(1.0, recoilScale + dt * 1.4);
+        return recoilScale;
+    }
 
     public BiConsumer<Limb, Double> onFootLanded = (l, hard) -> {};
     public BooleanSupplier crush = () -> false;

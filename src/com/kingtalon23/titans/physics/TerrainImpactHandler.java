@@ -242,7 +242,7 @@ public final class TerrainImpactHandler {
         part.rot.rotateY(f.bend);
     }
 
-    public static void tick(World w) {
+    static void tick(World w) {
         if (off()) return;
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
         Vector3d a = new Vector3d(), b = new Vector3d(), v = new Vector3d();

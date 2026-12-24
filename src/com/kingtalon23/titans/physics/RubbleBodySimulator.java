@@ -435,6 +435,35 @@ public final class RubbleBodySimulator {
 
     MovingGround movingGround;
 
+    static final class Kinematic {
+        final Vector3d pos = new Vector3d(),
+                vel = new Vector3d(),
+                angVel = new Vector3d(),
+                pivot = new Vector3d();
+        final Quaterniond rot = new Quaterniond();
+        final double radius;
+        final Solid localSolid;
+
+        Kinematic(
+                Vector3d pos,
+                Quaterniond rot,
+                Vector3d vel,
+                Vector3d angVel,
+                Vector3d pivot,
+                double radius,
+                Solid localSolid) {
+            this.pos.set(pos);
+            this.rot.set(rot).normalize();
+            this.vel.set(vel);
+            this.angVel.set(angVel);
+            this.pivot.set(pivot);
+            this.radius = radius;
+            this.localSolid = localSolid;
+        }
+    }
+
+    final List<Kinematic> kinematics = new ArrayList<>();
+
     boolean afloat() {
         for (Body b : bodies)
             if (b.submerged > 0 && !b.touching && b.mass / b.n < 1.55) return true;
@@ -493,6 +522,8 @@ public final class RubbleBodySimulator {
             used = 0;
             for (Body b : bodies)
                 if (!spray || b.v.y < 0 || time > 0.5 * Math.sqrt(scale)) ground(b, g);
+            if (!kinematics.isEmpty())
+                for (Body b : bodies) for (Kinematic kp : kinematics) kinematic(b, kp);
             if (!spray)
                 for (int i = 0; i < bodies.size(); i++)
                     for (int k = i + 1; k < bodies.size(); k++) pair(bodies.get(i), bodies.get(k));
@@ -701,6 +732,64 @@ public final class RubbleBodySimulator {
         if (maxUp > 0.02) b.x.y += Math.min(maxUp - 0.01, 0.50);
         if (Math.abs(pushX) > 0.02) b.x.x += Math.max(-0.35, Math.min(0.35, pushX));
         if (Math.abs(pushZ) > 0.02) b.x.z += Math.max(-0.35, Math.min(0.35, pushZ));
+    }
+
+    private void kinematic(Body b, Kinematic kp) {
+        double reach = b.radius + kp.radius;
+        if (b.x.distanceSquared(kp.pos) > reach * reach) return;
+        Matrix3d rb = new Matrix3d().rotation(b.q);
+        Vector3d rDeb = new Vector3d(),
+                worldPt = new Vector3d(),
+                local = new Vector3d(),
+                rKin = new Vector3d(),
+                n = new Vector3d();
+        double maxPush = 0;
+        Vector3d pushDir = new Vector3d();
+        for (double[] o : b.pts) {
+            rb.transform(rDeb.set(o[0], o[1], o[2]));
+            worldPt.set(rDeb).add(b.x);
+            kp.rot.transformInverse(local.set(worldPt).sub(kp.pos)).add(kp.pivot);
+            int lx = (int) Math.floor(local.x),
+                    ly = (int) Math.floor(local.y),
+                    lz = (int) Math.floor(local.z);
+            if (!kp.localSolid.at(lx, ly, lz)) continue;
+
+            int gx =
+                    (kp.localSolid.at(lx - 1, ly, lz) ? 1 : 0)
+                            - (kp.localSolid.at(lx + 1, ly, lz) ? 1 : 0);
+            int gy =
+                    (kp.localSolid.at(lx, ly - 1, lz) ? 1 : 0)
+                            - (kp.localSolid.at(lx, ly + 1, lz) ? 1 : 0);
+            int gz =
+                    (kp.localSolid.at(lx, ly, lz - 1) ? 1 : 0)
+                            - (kp.localSolid.at(lx, ly, lz + 1) ? 1 : 0);
+            if (gx != 0 || gy != 0 || gz != 0) {
+                n.set(gx, gy, gz).normalize();
+                kp.rot.transform(n);
+            } else {
+                n.set(worldPt).sub(kp.pos);
+                if (n.lengthSquared() < 1e-6) n.set(0, 1, 0);
+                else n.normalize();
+            }
+
+            double depth = 0.45;
+            if (depth > maxPush) {
+                maxPush = depth;
+                pushDir.set(n);
+            }
+            Touch c = touch();
+            c.d.set(n);
+            c.ra.set(rDeb);
+            fill(c, b, null, depth, 18);
+            rKin.set(worldPt).sub(kp.pos);
+            c.surfaceVelocity.set(kp.angVel).cross(rKin).add(kp.vel);
+            b.quiet = 0;
+            calm = 0;
+            limit = Math.max(limit, time + 2.5);
+        }
+        if (maxPush > 0.05) {
+            b.x.fma(Math.min(maxPush * 0.55, 0.28), pushDir);
+        }
     }
 
     void collide(Body a, Body b) {
