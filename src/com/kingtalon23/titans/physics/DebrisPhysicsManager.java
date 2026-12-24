@@ -783,12 +783,6 @@ public final class DebrisPhysicsManager {
         return true;
     }
 
-    public static void clear() {
-        all.clear();
-        crumbles.clear();
-        JoltPhysicsWorld.clearAll();
-    }
-
     long at = Long.MIN_VALUE;
 
     BlockSection section;
@@ -956,11 +950,12 @@ public final class DebrisPhysicsManager {
             p.pos.set(b.world(whole != null ? new Vector3d(p.pivot).add(origin.get(p)) : p.pivot));
             if (treeRoot != null) brushTrunks(p, b);
             if (felled && b.support != null && b.touching && crushBranch(p, b)) return;
+            boolean titanCrush = "titan".equals(b.hitOther) && b.hit >= 1.5;
             if (felled
                     && ticks > 2
-                    && b.hit >= 5
-                    && b.n >= 2
-                    && (!name.startsWith("dtv2_") || b.n > 160)
+                    && generation < 3
+                    && b.n >= 10
+                    && (b.hit >= 4.5 || titanCrush)
                     && fracture(p, b)) return;
             if (b.x.y < -48) {
                 TitanEngine.log("FALL: " + p.name + " fell out of the world");
@@ -1075,30 +1070,6 @@ public final class DebrisPhysicsManager {
         if (whole == null
                 && !r.afloat()
                 && ((death == null || death.done()) && r.atRest() || r.tooLong())) {
-            if (!r.tooLong() && alignTicks < 10) {
-                if (alignTicks == 0) {
-                    alignTargets.clear();
-                    for (RubbleBodySimulator.Body b : bodies.values())
-                        alignTargets.put(
-                                b,
-                                com.kingtalon23.titans.physics.TerrainFracturePlanner.nearestOrtho(
-                                        b.q));
-                }
-                alignTicks++;
-                double alpha = alignTicks / 10.0;
-                for (Map.Entry<TitanPart, RubbleBodySimulator.Body> e : bodies.entrySet()) {
-                    RubbleBodySimulator.Body b = e.getValue();
-                    Quaterniond target = alignTargets.get(b);
-                    if (target != null) {
-                        b.q.slerp(target, alpha).normalize();
-                        b.v.zero();
-                        b.w.zero();
-                        e.getKey().rot.set(b.q);
-                        e.getKey().pos.set(b.world(e.getKey().pivot));
-                    }
-                }
-                return;
-            }
             settling = true;
             SafeExecutor.on(w, this::settle);
         }
@@ -1509,7 +1480,9 @@ public final class DebrisPhysicsManager {
                         (int) Math.floor(strike.x),
                         (int) Math.floor(strike.y),
                         (int) Math.floor(strike.z));
-        double incident = 0.5 * b.hit * b.hit, localStrength = energy / weight;
+        boolean byTitan = "titan".equals(b.hitOther);
+        double crushBonus = byTitan ? (b.touching ? 28.0 : 14.0) + b.hit * 6.5 : 0.0;
+        double incident = 0.5 * b.hit * b.hit + crushBonus, localStrength = energy / weight;
         double fatigue = damage.getOrDefault(site, 0.0);
         if (incident >= localStrength * 0.25 && ticks - lastBlow > 3) {
             lastBlow = ticks;
@@ -1555,6 +1528,14 @@ public final class DebrisPhysicsManager {
         if (other == 0 || bonds == 0 || (incident + fatigue) * bonds < resistance) return false;
         boolean hardBrittle = !wood && (incident + fatigue) >= localStrength * 1.35;
         List<List<TitanPart.Cell>> pieces = shatterPieces(left, right, strike, !wood, hardBrittle);
+        if (wood) {
+            List<List<TitanPart.Cell>> cleaned = new ArrayList<>(pieces.size());
+            for (List<TitanPart.Cell> pc : pieces) {
+                List<TitanPart.Cell> solidPiece = pruneSkinnyTwigs(pc);
+                if (solidPiece.size() >= 6) cleaned.add(solidPiece);
+            }
+            if (cleaned.size() >= 2) pieces = cleaned;
+        }
         if (!DebrisSnapshotManager.admitDebris(pieces.size())) {
             pieces = List.of(left, right);
             if (!DebrisSnapshotManager.admitDebris(2)) return false;

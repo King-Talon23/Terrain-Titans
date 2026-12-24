@@ -203,27 +203,66 @@ public final class TitanEngine {
                     && p.dying == null
                     && p.waking == null) active.add(p);
         if (active.size() < 2) return;
+        Map<TitanPart, List<TitanPart>> byRoot = new java.util.IdentityHashMap<>();
+        for (TitanPart p : parts) {
+            if (p.grid == null
+                    || (p.state != State.ATTACHED && p.state != State.HOVER)
+                    || p.blocks.size() < 20) continue;
+            TitanPart r = root(p);
+            if (r.walker != null && r.state == State.HOVER && r.dying == null && r.waking == null) {
+                byRoot.computeIfAbsent(r, k -> new ArrayList<>()).add(p);
+            }
+        }
         for (int i = 0; i < active.size(); i++)
             for (int j = i + 1; j < active.size(); j++) {
                 TitanPart a = active.get(i), b = active.get(j);
+                double maxSpan = 26.0 * (a.walker.scale + b.walker.scale);
+                Vector3d ca = a.walker.centre(), cb = b.walker.centre();
+                double cDx = cb.x - ca.x, cDz = cb.z - ca.z, cDist = Math.hypot(cDx, cDz);
+                if (cDist > maxSpan
+                        || Math.abs(a.pos.y - b.pos.y)
+                                > 22.0 * Math.max(a.walker.scale, b.walker.scale)) continue;
+
                 double rA = Math.max(6.5, 16.0 * a.walker.scale),
                         rB = Math.max(6.5, 16.0 * b.walker.scale);
-                double maxDy = 18.0 * Math.max(a.walker.scale, b.walker.scale);
-                if (Math.abs(a.pos.y - b.pos.y) > maxDy) continue;
-                Vector3d ca = a.walker.centre(), cb = b.walker.centre();
-                double dx = cb.x - ca.x,
-                        dz = cb.z - ca.z,
-                        dist = Math.hypot(dx, dz),
-                        minDist = rA + rB;
-                if (dist >= minDist) continue;
-                double nx = dist > 1e-4 ? dx / dist : 1.0, nz = dist > 1e-4 ? dz / dist : 0.0;
-                double tx = -nz, tz = nx;
-                double ov = minDist - dist;
+                double bestOv = (rA + rB) - cDist;
+                double bestNx = cDist > 1e-4 ? cDx / cDist : 1.0,
+                        bestNz = cDist > 1e-4 ? cDz / cDist : 0.0;
+                String hitLabel = a.name + " <-> " + b.name;
+
+                List<TitanPart> paList = byRoot.getOrDefault(a, List.of(a));
+                List<TitanPart> pbList = byRoot.getOrDefault(b, List.of(b));
+                for (TitanPart pa : paList) {
+                    double radA = Math.max(2.2, Math.cbrt(pa.blocks.size()) * 0.78);
+                    for (TitanPart pb : pbList) {
+                        double radB = Math.max(2.2, Math.cbrt(pb.blocks.size()) * 0.78);
+                        if (Math.abs(pa.pos.y - pb.pos.y) >= radA + radB) continue;
+                        double pdx = pb.pos.x - pa.pos.x, pdz = pb.pos.z - pa.pos.z;
+                        double pDist = Math.hypot(pdx, pdz);
+                        double pOv = (radA + radB) - pDist;
+                        if (pOv > bestOv) {
+                            bestOv = pOv;
+                            double pnx = pDist > 1e-4 ? pdx / pDist : bestNx;
+                            double pnz = pDist > 1e-4 ? pdz / pDist : bestNz;
+                            double bx = bestNx * 0.7 + pnx * 0.3, bz = bestNz * 0.7 + pnz * 0.3;
+                            double bl = Math.hypot(bx, bz);
+                            if (bl > 1e-4) {
+                                bestNx = bx / bl;
+                                bestNz = bz / bl;
+                            }
+                            hitLabel = pa.name + " <-> " + pb.name;
+                        }
+                    }
+                }
+                if (bestOv <= 0) continue;
+
+                double ov = Math.min(bestOv + 0.25, 6.0);
+                double tx = -bestNz, tz = bestNx;
                 double mA = Math.max(100.0, a.blocks.size()), mB = Math.max(100.0, b.blocks.size());
                 double pushA = ov * (mB / (mA + mB)), pushB = ov * (mA / (mA + mB));
-                double slide = Math.min(0.28, ov * 0.25);
-                double dax = -nx * pushA + tx * slide, daz = -nz * pushA + tz * slide;
-                double dbx = nx * pushB - tx * slide, dbz = nz * pushB - tz * slide;
+                double slide = Math.min(0.45, ov * 0.30);
+                double dax = -bestNx * pushA + tx * slide, daz = -bestNz * pushA + tz * slide;
+                double dbx = bestNx * pushB - tx * slide, dbz = bestNz * pushB - tz * slide;
                 ca.x += dax;
                 ca.z += daz;
                 a.pos.x += dax;
@@ -240,17 +279,18 @@ public final class TitanEngine {
                     l.at.x += dbx;
                     l.at.z += dbz;
                 }
-                if (ov > 0.12 && ticks - lastTitanContactLog >= 12) {
+                if (bestOv > 0.12 && ticks - lastTitanContactLog >= 12) {
                     lastTitanContactLog = ticks;
                     a.walker.reels(
-                            new Vector3d(-nx, 0, -nz), Math.min(2.5, Math.max(0.7, pushA * 1.6)));
+                            new Vector3d(-bestNx, 0, -bestNz),
+                            Math.min(2.5, Math.max(0.7, pushA * 1.6)));
                     b.walker.reels(
-                            new Vector3d(nx, 0, nz), Math.min(2.5, Math.max(0.7, pushB * 1.6)));
+                            new Vector3d(bestNx, 0, bestNz),
+                            Math.min(2.5, Math.max(0.7, pushB * 1.6)));
                     log(
                             String.format(
-                                    "TITAN CONTACT %s <-> %s overlap=%.2f dist=%.1f min=%.1f"
-                                            + " push=%.2f/%.2f",
-                                    a.name, b.name, ov, dist, minDist, pushA, pushB));
+                                    "TITAN CONTACT %s overlap=%.2f dist=%.1f push=%.2f/%.2f",
+                                    hitLabel, bestOv, cDist, pushA, pushB));
                 }
             }
     }
@@ -1592,7 +1632,7 @@ public final class TitanEngine {
                             + " part(s) that were in it are forgotten here");
             parts.clear();
             slices.clear();
-            DebrisPhysicsManager.clear();
+            DebrisSettlementHandler.clear();
             DestructibleTerrain.closed(w);
             SilkWebTrap.closed(w);
             EmberProjectile.closed(w);
@@ -2570,7 +2610,7 @@ public final class TitanEngine {
         }
         parts.clear();
         asked.clear();
-        DebrisPhysicsManager.clear();
+        DebrisSettlementHandler.clear();
         TitanCombatController.clear();
         InteriorRoomManager.clear();
         if (world != null) {

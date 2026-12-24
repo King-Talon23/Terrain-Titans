@@ -621,6 +621,43 @@ final class JoltPhysicsWorld {
 
         syncKinematics(kinematicParts, stepped);
 
+        Vector3d sampleWorld = new Vector3d();
+        Vec3 curV = new Vec3(), curW = new Vec3();
+        for (DynEntry e : stepped) {
+            RubbleBodySimulator.Body b = e.body;
+            b.submerged = 0;
+            if (e.owner.liquid == null || b.volumeSamples == null || b.volumeSamples.length == 0)
+                continue;
+            int wetCount = 0;
+            for (Vector3d sp : b.volumeSamples) {
+                sampleWorld.set(sp);
+                b.q.transform(sampleWorld).add(b.x);
+                if (e.owner.liquid.at(
+                        (int) Math.floor(sampleWorld.x),
+                        (int) Math.floor(sampleWorld.y),
+                        (int) Math.floor(sampleWorld.z))) {
+                    wetCount++;
+                }
+            }
+            if (wetCount == 0) continue;
+            double sub = wetCount / (double) b.volumeSamples.length;
+            b.submerged = sub;
+            double density = b.mass / Math.max(1.0, b.n);
+            double buoyAcc = RubbleBodySimulator.G * (1.35 / Math.max(0.35, density)) * sub;
+            bi.getLinearVelocity(e.joltId, curV);
+            bi.getAngularVelocity(e.joltId, curW);
+            float dragLin = (float) Math.pow(0.84, sub);
+            float dragAng = (float) Math.pow(0.80, sub);
+            float nvx = curV.getX() * dragLin;
+            float nvy = (float) ((curV.getY() + buoyAcc * RubbleBodySimulator.DT) * dragLin);
+            float nvz = curV.getZ() * dragLin;
+            if (density < 1.35 && nvy > 3.5f) nvy = 3.5f;
+            bi.activateBody(e.joltId);
+            bi.setLinearVelocity(e.joltId, nvx, nvy, nvz);
+            bi.setAngularVelocity(
+                    e.joltId, curW.getX() * dragAng, curW.getY() * dragAng, curW.getZ() * dragAng);
+        }
+
         ps.update((float) RubbleBodySimulator.DT, 2, tempAlloc, jobSystem);
 
         RVec3 jPos = new RVec3();
@@ -674,6 +711,13 @@ final class JoltPhysicsWorld {
                 b.quiet = 0;
                 e.owner.calm = 0;
                 e.owner.limit = Math.max(e.owner.limit, e.owner.time + 2.5);
+            }
+            if (e.maxLanded >= 2.6 && b.mass >= 8.0 && !activeFalls.isEmpty()) {
+                double secForce = (b.mass / 12.0) * e.maxLanded;
+                World fw = activeFalls.get(0).w;
+                if (fw != null && secForce >= 5.0) {
+                    DestructibleTerrain.handleSecondaryImpact(fw, b.hitAt, e.lastVel, secForce);
+                }
             }
         }
 

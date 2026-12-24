@@ -25,6 +25,12 @@ import java.util.Set;
 public final class DebrisSettlementHandler {
     record Green(TitanPart p, TitanPart.Cell c, Map<Long, int[]> where) {}
 
+    public static void clear() {
+        all.clear();
+        crumbles.clear();
+        JoltPhysicsWorld.clearAll();
+    }
+
     static final class Crumble {
         final World w;
         final String name;
@@ -94,6 +100,26 @@ public final class DebrisSettlementHandler {
     }
 
     record Leaf(TitanPart p, TitanPart.Cell c, boolean leaf) {}
+
+    static List<TitanPart.Cell> pruneSkinnyTwigs(List<TitanPart.Cell> piece) {
+        if (piece.size() <= 10) return piece;
+        Set<Long> solidKeys = new HashSet<>(piece.size() * 2);
+        for (TitanPart.Cell c : piece) {
+            if (TitanEngine.isSolid(c.id()) && !leafy(c.id()))
+                solidKeys.add(TitanShape.key(c.x(), c.y(), c.z()));
+        }
+        List<TitanPart.Cell> out = new ArrayList<>(piece.size());
+        for (TitanPart.Cell c : piece) {
+            if (leafy(c.id()) || !TitanEngine.isSolid(c.id())) continue;
+            int adj = 0;
+            for (int[] d : FACES) {
+                if (solidKeys.contains(TitanShape.key(c.x() + d[0], c.y() + d[1], c.z() + d[2])))
+                    adj++;
+            }
+            if (adj >= 2) out.add(c);
+        }
+        return out.size() >= 6 ? out : piece;
+    }
 
     static List<List<TitanPart.Cell>> connectedComponents(List<TitanPart.Cell> list) {
         Map<Long, TitanPart.Cell> byKey = new HashMap<>(list.size() * 2);

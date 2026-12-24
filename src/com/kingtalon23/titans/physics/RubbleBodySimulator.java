@@ -39,7 +39,7 @@ public final class RubbleBodySimulator {
         private final byte[] deep;
         final Vector3d com = new Vector3d();
         private final double[][] pts;
-        private final Vector3d[] volumeSamples;
+        final Vector3d[] volumeSamples;
         double submerged;
         private final Matrix3d inv = new Matrix3d(), invW = new Matrix3d();
         final double radius, length, width;

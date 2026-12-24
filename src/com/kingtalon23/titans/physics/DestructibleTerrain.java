@@ -188,7 +188,18 @@ public final class DestructibleTerrain {
             return KIND_STRUCTURE;
         }
         if (SkyAtmosphereAdapter.made(n)) return KIND_STRUCTURE;
-        if (y >= groundY + 1 && !n.startsWith("Soil_")) return KIND_STRUCTURE;
+        if (n.startsWith("Soil_")
+                || n.startsWith("Sand_")
+                || n.startsWith("Coral_")
+                || n.startsWith("Mud_")
+                || n.startsWith("Gravel_")
+                || n.startsWith("Clay_")
+                || n.startsWith("Snow_")
+                || n.startsWith("Rock_Ice")
+                || n.startsWith("Ice_")) {
+            return KIND_GROUND;
+        }
+        if (y >= groundY + 1) return KIND_STRUCTURE;
         return KIND_GROUND;
     }
 
@@ -458,6 +469,7 @@ public final class DestructibleTerrain {
         Map<TitanPart, List<int[]>> seamsByRoot = new HashMap<>();
         Map<TitanPart, List<int[]>> carvedByRoot = new HashMap<>();
         Map<TitanPart, Vector3d> velByRoot = new HashMap<>();
+        Map<TitanPart, Double> forceByRoot = new HashMap<>();
         Map<TitanPart, Double> recoilByRoot = new HashMap<>();
         Map<TitanPart, List<int[]>> resistCracks = new HashMap<>();
         Map<TitanPart, Integer> softCountByRoot = new HashMap<>();
@@ -508,7 +520,7 @@ public final class DestructibleTerrain {
                 maxZ = Math.max(maxZ, Math.max(corner.z, corner.z + leadZ));
             }
             int x0 = (int) Math.floor(minX), x1 = (int) Math.ceil(maxX);
-            int y0 = Math.max((int) Math.floor(minY), foot ? groundY + 1 : groundY - 2);
+            int y0 = Math.max((int) Math.floor(minY), foot ? groundY - 1 : groundY - 2);
             int y1 = (int) Math.ceil(maxY);
             int z0 = (int) Math.floor(minZ), z1 = (int) Math.ceil(maxZ);
             if (x1 - x0 > 48 || y1 - y0 > 48 || z1 - z0 > 48) continue;
@@ -595,7 +607,9 @@ public final class DestructibleTerrain {
                             continue;
                         }
 
-                        if (force >= props.compressiveYield() * 0.35 && !isPending(w, x, y, z)) {
+                        if (y <= groundY + 2
+                                && force >= props.compressiveYield() * 0.35
+                                && !isPending(w, x, y, z)) {
                             final int gY = groundY;
                             BlockQuery nubQ =
                                     new BlockQuery() {
@@ -615,44 +629,43 @@ public final class DestructibleTerrain {
                                     };
                             List<int[]> nub = findProtrudingNub(x, y, z, nubQ, 4);
                             if (!nub.isEmpty()) {
+                                int nMinY = Integer.MAX_VALUE, nMaxY = Integer.MIN_VALUE;
                                 for (int[] c : nub) {
-                                    if (!TitanCombatController.mayChange(w, eye, c[0], c[1], c[2]))
-                                        continue;
-                                    BlockReleaseQueue.set(
-                                            w,
-                                            c[0],
-                                            c[1],
-                                            c[2],
-                                            c[3],
-                                            0,
-                                            0,
-                                            0,
-                                            BlockReleaseQueue.SILENT);
-                                    JoltPhysicsWorld.markDirty(w, c[0], c[1], c[2]);
+                                    nMinY = Math.min(nMinY, c[1]);
+                                    nMaxY = Math.max(nMaxY, c[1]);
                                 }
-                                SleepingTitanManager.dust(
-                                        es,
-                                        DebrisSnapshotManager.sort(id) == DebrisSnapshotManager.WOOD
-                                                ? "splinters"
-                                                : "tear",
-                                        new Vector3d(x + 0.5, y + 0.5, z + 0.5),
-                                        0.75,
-                                        TitanEngine.blockName(id));
-                                continue;
+                                if (nMaxY - nMinY <= 1) {
+                                    for (int[] c : nub) {
+                                        if (!TitanCombatController.mayChange(
+                                                w, eye, c[0], c[1], c[2])) continue;
+                                        BlockReleaseQueue.set(
+                                                w,
+                                                c[0],
+                                                c[1],
+                                                c[2],
+                                                c[3],
+                                                0,
+                                                0,
+                                                0,
+                                                BlockReleaseQueue.SILENT);
+                                        JoltPhysicsWorld.markDirty(w, c[0], c[1], c[2]);
+                                    }
+                                    SleepingTitanManager.dust(
+                                            es,
+                                            DebrisSnapshotManager.sort(id)
+                                                            == DebrisSnapshotManager.WOOD
+                                                    ? "splinters"
+                                                    : "tear",
+                                            new Vector3d(x + 0.5, y + 0.5, z + 0.5),
+                                            0.75,
+                                            TitanEngine.blockName(id));
+                                    continue;
+                                }
                             }
                         }
 
-                        double needed = props.shearStrength() * 0.45;
-                        if (force < needed) {
-                            List<int[]> rc =
-                                    resistCracks.computeIfAbsent(
-                                            root, ignored -> new ArrayList<>());
-                            if (rc.size() < 24) rc.add(new int[] {x, y, z, 45});
-                            recoilByRoot.merge(root, props.recoilFactor() * 0.65, Math::max);
-                            continue;
-                        }
                         if (props.recoilFactor() >= 0.35) {
-                            recoilByRoot.merge(root, props.recoilFactor() * 0.38, Math::max);
+                            recoilByRoot.merge(root, props.recoilFactor() * 0.35, Math::max);
                         }
                         List<int[]> seam =
                                 seamsByRoot.computeIfAbsent(root, ignored -> new ArrayList<>());
@@ -660,7 +673,8 @@ public final class DestructibleTerrain {
                             seam.add(new int[] {x, y, z, id});
                             velByRoot
                                     .computeIfAbsent(root, ignored -> new Vector3d())
-                                    .add(partVel.x, Math.max(0.5, partVel.y), partVel.z);
+                                    .add(partVel.x, Math.max(0.1, partVel.y), partVel.z);
+                            forceByRoot.merge(root, force, Math::max);
                         }
                     }
                 }
@@ -679,7 +693,12 @@ public final class DestructibleTerrain {
 
         if (!seamsByRoot.isEmpty()) {
             for (Map.Entry<TitanPart, List<int[]>> e : seamsByRoot.entrySet()) {
-                fractureStructure(w, e.getKey(), e.getValue(), velByRoot.get(e.getKey()));
+                fractureStructure(
+                        w,
+                        e.getKey(),
+                        e.getValue(),
+                        velByRoot.get(e.getKey()),
+                        forceByRoot.getOrDefault(e.getKey(), 10.0));
             }
         }
         if (!carvedByRoot.isEmpty()) {
@@ -693,19 +712,255 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void fractureStructure(World w, TitanPart root, List<int[]> rawSeam, Vector3d sumVel) {
+    static void fractureStructure(
+            World w, TitanPart root, List<int[]> rawSeam, Vector3d sumVel, double impactForce) {
         if (root.walker == null || rawSeam.isEmpty()) return;
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
         Store<EntityStore> es = w.getEntityStore().getStore();
         int groundY = (int) Math.floor(root.walker.groundY());
 
+        Vector3d impactPt = new Vector3d();
+        for (int[] c : rawSeam) impactPt.add(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5);
+        impactPt.div(Math.max(1, rawSeam.size()));
+        double surf = root.walker.surface();
+
+        Vector3d avgVel = new Vector3d(sumVel).div(Math.max(1, rawSeam.size()));
+        if (avgVel.length() > 16.0) avgVel.normalize(16.0);
+        double horizSpeed = Math.hypot(avgVel.x, avgVel.z);
+        double dxFallback = impactPt.x - root.pos.x, dzFallback = impactPt.z - root.pos.z;
+        double fbLen = Math.hypot(dxFallback, dzFallback);
+        double dirX =
+                horizSpeed > 0.15
+                        ? avgVel.x / horizSpeed
+                        : (fbLen > 1e-4 ? dxFallback / fbLen : 1.0);
+        double dirZ =
+                horizSpeed > 0.15
+                        ? avgVel.z / horizSpeed
+                        : (fbLen > 1e-4 ? dzFallback / fbLen : 0.0);
+        double lateralForce = impactForce * (horizSpeed / Math.max(0.2, avgVel.length()));
+        double verticalForce = impactForce * (Math.abs(avgVel.y) / Math.max(0.2, avgVel.length()));
+
+        List<int[]> comp = new ArrayList<>();
+        Set<Long> compSeen = new HashSet<>();
+        ArrayDeque<int[]> bfs = new ArrayDeque<>();
+        int[][] dirs6 = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        boolean hitCap = false;
+        for (int[] s : rawSeam) {
+            if (!eye.at(s[0], s[1], s[2]) || isPending(w, s[0], s[1], s[2])) continue;
+            int id = eye.blocks.get(s[0], s[1], s[2]);
+            if (id <= 0 || classifyLive(id, s[1], groundY) != KIND_STRUCTURE) continue;
+            if (compSeen.add(TitanShape.key(s[0], s[1], s[2]))) {
+                int[] cell = new int[] {s[0], s[1], s[2], id};
+                comp.add(cell);
+                bfs.add(cell);
+            }
+        }
+        while (!bfs.isEmpty()) {
+            int[] cur = bfs.poll();
+            if (comp.size() > MAX_TOPPLE_BLOCKS) {
+                hitCap = true;
+                break;
+            }
+            for (int[] d : dirs6) {
+                int nx = cur[0] + d[0], ny = cur[1] + d[1], nz = cur[2] + d[2];
+                long nk = TitanShape.key(nx, ny, nz);
+                if (compSeen.contains(nk) || !eye.at(nx, ny, nz) || isPending(w, nx, ny, nz))
+                    continue;
+                int nid = eye.blocks.get(nx, ny, nz);
+                if (nid <= 0 || classifyLive(nid, ny, groundY) != KIND_STRUCTURE) continue;
+                compSeen.add(nk);
+                int[] cell = new int[] {nx, ny, nz, nid};
+                comp.add(cell);
+                bfs.add(cell);
+                if (comp.size() > MAX_TOPPLE_BLOCKS) {
+                    hitCap = true;
+                    break;
+                }
+            }
+        }
+
+        if (!comp.isEmpty()) {
+            int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
+            int baseArea = 0;
+            double minProjD = Double.POSITIVE_INFINITY, maxProjD = Double.NEGATIVE_INFINITY;
+            double minProjW = Double.POSITIVE_INFINITY, maxProjW = Double.NEGATIVE_INFINITY;
+            double perpX = -dirZ, perpZ = dirX;
+            double sumShear = 0, sumDensity = 0;
+            MaterialProps repProps = materialProps(BreakMaterial.of(comp.get(0)[3]));
+            for (int[] c : comp) {
+                minY = Math.min(minY, c[1]);
+                maxY = Math.max(maxY, c[1]);
+                BreakMaterial bm = BreakMaterial.of(c[3]);
+                MaterialProps mp = materialProps(bm);
+                sumShear += mp.shearStrength();
+                sumDensity +=
+                        (DebrisSnapshotManager.sort(c[3]) == DebrisSnapshotManager.WOOD
+                                ? 1.0
+                                : mp.shearStrength() >= 10.0 ? 2.6 : 2.0);
+                if (eye.at(c[0], c[1] - 1, c[2])
+                        && classifyLive(eye.blocks.get(c[0], c[1] - 1, c[2]), c[1] - 1, groundY)
+                                == KIND_GROUND) {
+                    baseArea++;
+                    double pd = c[0] * dirX + c[2] * dirZ;
+                    double pw = c[0] * perpX + c[2] * perpZ;
+                    minProjD = Math.min(minProjD, pd);
+                    maxProjD = Math.max(maxProjD, pd);
+                    minProjW = Math.min(minProjW, pw);
+                    maxProjW = Math.max(maxProjW, pw);
+                }
+            }
+            int height = maxY - minY + 1;
+            double baseDepth = baseArea > 0 ? Math.max(1.0, (maxProjD - minProjD) + 1.0) : 1.0;
+            double baseWidth = baseArea > 0 ? Math.max(1.0, (maxProjW - minProjW) + 1.0) : 1.0;
+            double leverArm = (impactPt.y - minY) + 0.5;
+            double avgShear = sumShear / comp.size();
+            double avgDensity = sumDensity / comp.size();
+            MaterialProps effProps =
+                    new MaterialProps(
+                            repProps.compressiveYield(),
+                            avgShear,
+                            repProps.maxOverhang(),
+                            repProps.recoilFactor(),
+                            repProps.compactable());
+
+            FailureDecision fd =
+                    evaluateStructureFailure(
+                            comp.size(),
+                            Math.max(1, baseArea),
+                            baseDepth,
+                            baseWidth,
+                            height,
+                            leverArm,
+                            lateralForce,
+                            verticalForce,
+                            effProps,
+                            avgDensity,
+                            hitCap || baseWidth >= 18.0);
+
+            if (fd.mode() == FAIL_RESIST) {
+                List<int[]> rc = new ArrayList<>(Math.min(24, rawSeam.size()));
+                for (int i = 0; i < Math.min(24, rawSeam.size()); i++)
+                    rc.add(new int[] {rawSeam.get(i)[0], rawSeam.get(i)[1], rawSeam.get(i)[2], 45});
+                showCracks(w, rc, 8.0);
+                Vector3d pushBack = new Vector3d(-dirX, 0, -dirZ);
+                root.walker.applyRecoil(pushBack, Math.max(0.45, effProps.recoilFactor() * 0.75));
+                return;
+            }
+
+            if ((fd.mode() == FAIL_OVERTURN || fd.mode() == FAIL_SHATTER_TOPPLE)
+                    && comp.size() >= MIN_TOPPLE_BLOCKS) {
+                Vector3d tipSpin = new Vector3d(dirZ * fd.tipOmega(), 0, -dirX * fd.tipOmega());
+                Vector3d tipVel = new Vector3d(dirX * fd.pushSpeed(), 0.35, dirZ * fd.pushSpeed());
+                List<List<int[]>> pieces =
+                        fd.mode() == FAIL_SHATTER_TOPPLE
+                                ? voronoiSplit(
+                                        comp,
+                                        impactPt,
+                                        comp.size() >= 140 ? 3 : 2,
+                                        TitanEngine.rng.nextLong())
+                                : List.of(comp);
+                boolean launchedAny = false;
+                for (List<int[]> piece : pieces) {
+                    if (piece.size() < MIN_TOPPLE_BLOCKS) continue;
+                    int activeDebris = countDebrisGrids();
+                    int totalGrids = TitanEngine.parts.size();
+                    if (activeDebris >= MAX_DEBRIS_GRIDS || totalGrids >= MAX_TOTAL_GRIDS) {
+                        if (DebrisPhysicsManager.crumbleSmallestShard(w, MIN_HERO_ISLAND_BLOCKS)) {
+                            activeDebris--;
+                            totalGrids--;
+                        } else if (DebrisPhysicsManager.forceSettleOldest(w)) {
+                            activeDebris--;
+                            totalGrids--;
+                        }
+                    }
+                    if (activeDebris >= MAX_DEBRIS_GRIDS || totalGrids >= MAX_TOTAL_GRIDS) continue;
+                    int ax = Integer.MAX_VALUE,
+                            ay = ax,
+                            az = ax,
+                            bx = Integer.MIN_VALUE,
+                            by = bx,
+                            bz = bx;
+                    double mx = 0, my = 0, mz = 0;
+                    for (int[] c : piece) {
+                        ax = Math.min(ax, c[0]);
+                        ay = Math.min(ay, c[1]);
+                        az = Math.min(az, c[2]);
+                        bx = Math.max(bx, c[0]);
+                        by = Math.max(by, c[1]);
+                        bz = Math.max(bz, c[2]);
+                        mx += c[0] + 0.5;
+                        my += c[1] + 0.5;
+                        mz += c[2] + 0.5;
+                    }
+                    if (bx - ax >= 58 || by - ay >= 58 || bz - az >= 58) continue;
+                    List<TitanPart.Cell> cells = new ArrayList<>(piece.size());
+                    for (int[] c : piece) {
+                        int rot =
+                                eye.at(c[0], c[1], c[2])
+                                        ? eye.blocks.getRotationIndex(c[0], c[1], c[2])
+                                        : 0;
+                        cells.add(
+                                new TitanPart.Cell(c[0] - ax, c[1] - ay, c[2] - az, c[3], rot, 0));
+                    }
+                    Vector3d mid =
+                            new Vector3d(mx / piece.size(), my / piece.size(), mz / piece.size());
+                    SleepingTitanManager.dust(
+                            es,
+                            DebrisSnapshotManager.sort(piece.get(0)[3])
+                                            == DebrisSnapshotManager.WOOD
+                                    ? "splinters"
+                                    : "tear",
+                            impactPt,
+                            0.9,
+                            TitanEngine.blockName(piece.get(0)[3]));
+                    boolean brief = TitanEngine.brief;
+                    TitanEngine.brief = false;
+                    String label =
+                            "dtv2_tip_"
+                                    + (++debrisSeq)
+                                    + "_"
+                                    + root.name.substring(
+                                            0, Math.max(0, root.name.lastIndexOf('.')));
+                    markPending(w, piece);
+                    Vector3d pVel = new Vector3d(tipVel);
+                    Vector3d pSpin = new Vector3d(tipSpin);
+                    TitanEngine.createPart(
+                            w,
+                            es,
+                            label,
+                            cells,
+                            null,
+                            null,
+                            new Vector3d(mid).sub(ax, ay, az),
+                            List.of(),
+                            "elite",
+                            mid,
+                            new Quaterniond(),
+                            null,
+                            null,
+                            r -> {},
+                            q -> {
+                                q.pos.set(mid);
+                                q.rot.identity();
+                                DELAYED_RELEASES.add(
+                                        new DelayedRelease(w, q, piece, surf, pVel, pSpin, 3));
+                            });
+                    TitanEngine.brief = brief;
+                    launchedAny = true;
+                }
+                if (launchedAny) return;
+            }
+        }
+
         double sc = root.walker.scale;
         int maxBreach = Math.min(48, Math.max(22, (int) Math.round(22.0 * sc * sc)));
+        int maxCrush = Math.min(6, Math.max(2, (int) Math.round(3.0 * sc)));
         Set<Long> seen = new HashSet<>();
         List<int[]> broken = new ArrayList<>();
+        List<int[]> coreBoulder = new ArrayList<>();
         List<int[]> rimCracks = new ArrayList<>();
         for (int[] c : rawSeam) {
-            if (broken.size() >= maxBreach) break;
+            if (broken.size() + coreBoulder.size() >= maxBreach) break;
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dy = -1; dy <= 1; dy++) {
                     for (int dz = -1; dz <= 1; dz++) {
@@ -723,20 +978,20 @@ public final class DestructibleTerrain {
                                 rimCracks.add(new int[] {bx, by, bz, d2 == 1 ? 65 : 35});
                             continue;
                         }
-                        if (broken.size() >= maxBreach) continue;
-                        BlockReleaseQueue.set(
-                                w,
-                                bx,
-                                by,
-                                bz,
-                                id,
-                                0,
-                                0,
-                                0,
-                                broken.size() % 8 == 0 ? 0 : BlockReleaseQueue.SILENT);
-                        JoltPhysicsWorld.markDirty(w, bx, by, bz);
-                        broken.add(new int[] {bx, by, bz, id});
-                        if (broken.size() <= 10) {
+                        if (broken.size() + coreBoulder.size() >= maxBreach) continue;
+                        if (broken.size() < maxCrush) {
+                            BlockReleaseQueue.set(
+                                    w,
+                                    bx,
+                                    by,
+                                    bz,
+                                    id,
+                                    0,
+                                    0,
+                                    0,
+                                    broken.size() % 4 == 0 ? 0 : BlockReleaseQueue.SILENT);
+                            JoltPhysicsWorld.markDirty(w, bx, by, bz);
+                            broken.add(new int[] {bx, by, bz, id});
                             SleepingTitanManager.dust(
                                     es,
                                     DebrisSnapshotManager.sort(id) == DebrisSnapshotManager.WOOD
@@ -745,14 +1000,20 @@ public final class DestructibleTerrain {
                                     new Vector3d(bx + 0.5, by + 0.5, bz + 0.5),
                                     0.9,
                                     TitanEngine.blockName(id));
+                        } else {
+                            coreBoulder.add(new int[] {bx, by, bz, id});
                         }
                     }
                 }
             }
         }
         if (!rimCracks.isEmpty()) showCracks(w, rimCracks, 10.0);
-        if (broken.isEmpty()) return;
-        sweepHangingFoliage(w, eye, broken);
+        if (broken.isEmpty() && coreBoulder.isEmpty()) return;
+        if (!coreBoulder.isEmpty()) markPending(w, coreBoulder);
+        List<int[]> allSeed = new ArrayList<>(broken.size() + coreBoulder.size());
+        allSeed.addAll(broken);
+        allSeed.addAll(coreBoulder);
+        sweepHangingFoliage(w, eye, allSeed);
 
         BlockQuery query =
                 new BlockQuery() {
@@ -769,15 +1030,25 @@ public final class DestructibleTerrain {
                                 : 0;
                     }
                 };
-        List<List<int[]>> islands = findUnsupportedAndCantilever(broken, query, groundY);
+        List<List<int[]>> islands =
+                new ArrayList<>(findUnsupportedAndCantilever(allSeed, query, groundY));
+        if (coreBoulder.size() >= MIN_HERO_ISLAND_BLOCKS) {
+            islands.add(coreBoulder);
+        } else if (!coreBoulder.isEmpty()) {
+            for (int[] c : coreBoulder) {
+                if (eye.at(c[0], c[1], c[2])) {
+                    BlockReleaseQueue.set(
+                            w, c[0], c[1], c[2], c[3], 0, 0, 0, BlockReleaseQueue.SILENT);
+                    JoltPhysicsWorld.markDirty(w, c[0], c[1], c[2]);
+                }
+            }
+            unmarkPending(w, coreBoulder);
+        }
         if (islands.isEmpty()) return;
 
-        Vector3d avgVel = new Vector3d(sumVel).div(Math.max(1, rawSeam.size()));
-        if (avgVel.length() > 16.0) avgVel.normalize(16.0);
-        Vector3d impactPt = new Vector3d();
-        for (int[] c : broken) impactPt.add(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5);
-        impactPt.div(Math.max(1, broken.size()));
-        double surf = root.walker.surface();
+        impactPt.zero();
+        for (int[] c : allSeed) impactPt.add(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5);
+        impactPt.div(Math.max(1, allSeed.size()));
 
         List<List<int[]>> fracturedChunks = new ArrayList<>();
         for (List<int[]> island : islands) {
@@ -864,7 +1135,8 @@ public final class DestructibleTerrain {
             if (carry.length() > 1.8) carry.normalize(1.8);
             Vector3d launchV =
                     new Vector3d(sep.x + carry.x, Math.max(-0.25, sep.y * 0.35), sep.z + carry.z);
-            Vector3d spin = new Vector3d();
+            double breachOmega = KinematicRig.clamp(horizSpeed * 0.16, 0.35, 1.8);
+            Vector3d spin = new Vector3d(dirZ * breachOmega, 0, -dirX * breachOmega);
             SleepingTitanManager.dust(
                     es, "tear", mid, 0.9, TitanEngine.blockName(island.get(0)[3]));
 
@@ -899,6 +1171,196 @@ public final class DestructibleTerrain {
                     });
             TitanEngine.brief = brief;
         }
+    }
+
+    static void handleSecondaryImpact(World w, Vector3d hitAt, Vector3d inVel, double impactForce) {
+        if (!w.isAlive() || impactForce < 5.0 || TitanCombatController.nearSpawn(w, hitAt)) return;
+        SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
+        int hx = (int) Math.floor(hitAt.x),
+                hy = (int) Math.floor(hitAt.y),
+                hz = (int) Math.floor(hitAt.z);
+        int sx = 0, sy = 0, sz = 0, sid = 0;
+        boolean found = false;
+        double gTop = TitanEngine.groundTop(w, hx, hz, hy + 8, hy - 24);
+        int groundY = Double.isNaN(gTop) ? hy - 2 : (int) Math.floor(gTop);
+        outer:
+        for (int dy = 0; dy <= 2; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    int bx = hx + dx, by = hy + dy, bz = hz + dz;
+                    if (!eye.at(bx, by, bz) || isPending(w, bx, by, bz)) continue;
+                    int id = eye.blocks.get(bx, by, bz);
+                    if (id <= 0 || classifyLive(id, by, groundY) != KIND_STRUCTURE) continue;
+                    if (!TitanCombatController.mayChange(w, eye, bx, by, bz)) continue;
+                    sx = bx;
+                    sy = by;
+                    sz = bz;
+                    sid = id;
+                    found = true;
+                    break outer;
+                }
+            }
+        }
+        if (!found) return;
+
+        List<int[]> comp = new ArrayList<>();
+        Set<Long> compSeen = new HashSet<>();
+        ArrayDeque<int[]> bfs = new ArrayDeque<>();
+        int[][] dirs6 = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        compSeen.add(TitanShape.key(sx, sy, sz));
+        int[] seed = new int[] {sx, sy, sz, sid};
+        comp.add(seed);
+        bfs.add(seed);
+        boolean hitCap = false;
+        while (!bfs.isEmpty()) {
+            int[] cur = bfs.poll();
+            if (comp.size() > MAX_TOPPLE_BLOCKS) {
+                hitCap = true;
+                break;
+            }
+            for (int[] d : dirs6) {
+                int nx = cur[0] + d[0], ny = cur[1] + d[1], nz = cur[2] + d[2];
+                long nk = TitanShape.key(nx, ny, nz);
+                if (compSeen.contains(nk) || !eye.at(nx, ny, nz) || isPending(w, nx, ny, nz))
+                    continue;
+                int nid = eye.blocks.get(nx, ny, nz);
+                if (nid <= 0 || classifyLive(nid, ny, groundY) != KIND_STRUCTURE) continue;
+                compSeen.add(nk);
+                int[] cell = new int[] {nx, ny, nz, nid};
+                comp.add(cell);
+                bfs.add(cell);
+                if (comp.size() > MAX_TOPPLE_BLOCKS) {
+                    hitCap = true;
+                    break;
+                }
+            }
+        }
+        if (comp.size() < MIN_TOPPLE_BLOCKS || hitCap) return;
+
+        double hSpd = Math.hypot(inVel.x, inVel.z);
+        double dirX = hSpd > 0.25 ? inVel.x / hSpd : 1.0;
+        double dirZ = hSpd > 0.25 ? inVel.z / hSpd : 0.0;
+        double perpX = -dirZ, perpZ = dirX;
+        int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE, baseArea = 0;
+        double minProjD = Double.POSITIVE_INFINITY, maxProjD = Double.NEGATIVE_INFINITY;
+        double minProjW = Double.POSITIVE_INFINITY, maxProjW = Double.NEGATIVE_INFINITY;
+        double sumShear = 0, sumDensity = 0;
+        MaterialProps repProps = materialProps(BreakMaterial.of(sid));
+        for (int[] c : comp) {
+            minY = Math.min(minY, c[1]);
+            maxY = Math.max(maxY, c[1]);
+            MaterialProps mp = materialProps(BreakMaterial.of(c[3]));
+            sumShear += mp.shearStrength();
+            sumDensity +=
+                    (DebrisSnapshotManager.sort(c[3]) == DebrisSnapshotManager.WOOD
+                            ? 1.0
+                            : mp.shearStrength() >= 10.0 ? 2.6 : 2.0);
+            if (eye.at(c[0], c[1] - 1, c[2])
+                    && classifyLive(eye.blocks.get(c[0], c[1] - 1, c[2]), c[1] - 1, groundY)
+                            == KIND_GROUND) {
+                baseArea++;
+                double pd = c[0] * dirX + c[2] * dirZ, pw = c[0] * perpX + c[2] * perpZ;
+                minProjD = Math.min(minProjD, pd);
+                maxProjD = Math.max(maxProjD, pd);
+                minProjW = Math.min(minProjW, pw);
+                maxProjW = Math.max(maxProjW, pw);
+            }
+        }
+        int height = maxY - minY + 1;
+        double baseDepth = baseArea > 0 ? Math.max(1.0, (maxProjD - minProjD) + 1.0) : 1.0;
+        double baseWidth = baseArea > 0 ? Math.max(1.0, (maxProjW - minProjW) + 1.0) : 1.0;
+        double leverArm = (hitAt.y - minY) + 0.5;
+        MaterialProps effProps =
+                new MaterialProps(
+                        repProps.compressiveYield(),
+                        sumShear / comp.size(),
+                        repProps.maxOverhang(),
+                        repProps.recoilFactor(),
+                        repProps.compactable());
+        FailureDecision fd =
+                evaluateStructureFailure(
+                        comp.size(),
+                        Math.max(1, baseArea),
+                        baseDepth,
+                        baseWidth,
+                        height,
+                        leverArm,
+                        impactForce,
+                        impactForce * 0.25,
+                        effProps,
+                        sumDensity / comp.size(),
+                        baseWidth >= 18.0);
+        if (fd.mode() != FAIL_OVERTURN && fd.mode() != FAIL_SHATTER_TOPPLE) return;
+
+        int activeDebris = countDebrisGrids(), totalGrids = TitanEngine.parts.size();
+        if (activeDebris >= MAX_DEBRIS_GRIDS || totalGrids >= MAX_TOTAL_GRIDS) {
+            if (DebrisPhysicsManager.crumbleSmallestShard(w, MIN_HERO_ISLAND_BLOCKS)) {
+                activeDebris--;
+                totalGrids--;
+            } else if (DebrisPhysicsManager.forceSettleOldest(w)) {
+                activeDebris--;
+                totalGrids--;
+            }
+        }
+        if (activeDebris >= MAX_DEBRIS_GRIDS || totalGrids >= MAX_TOTAL_GRIDS) return;
+
+        int ax = Integer.MAX_VALUE, ay = ax, az = ax, bx = Integer.MIN_VALUE, by = bx, bz = bx;
+        double mx = 0, my = 0, mz = 0;
+        for (int[] c : comp) {
+            ax = Math.min(ax, c[0]);
+            ay = Math.min(ay, c[1]);
+            az = Math.min(az, c[2]);
+            bx = Math.max(bx, c[0]);
+            by = Math.max(by, c[1]);
+            bz = Math.max(bz, c[2]);
+            mx += c[0] + 0.5;
+            my += c[1] + 0.5;
+            mz += c[2] + 0.5;
+        }
+        if (bx - ax >= 58 || by - ay >= 58 || bz - az >= 58) return;
+        List<TitanPart.Cell> cells = new ArrayList<>(comp.size());
+        for (int[] c : comp) {
+            int rot = eye.at(c[0], c[1], c[2]) ? eye.blocks.getRotationIndex(c[0], c[1], c[2]) : 0;
+            cells.add(new TitanPart.Cell(c[0] - ax, c[1] - ay, c[2] - az, c[3], rot, 0));
+        }
+        Vector3d mid = new Vector3d(mx / comp.size(), my / comp.size(), mz / comp.size());
+        Store<EntityStore> es = w.getEntityStore().getStore();
+        SleepingTitanManager.dust(
+                es,
+                DebrisSnapshotManager.sort(sid) == DebrisSnapshotManager.WOOD
+                        ? "splinters"
+                        : "tear",
+                hitAt,
+                0.9,
+                TitanEngine.blockName(sid));
+        boolean brief = TitanEngine.brief;
+        TitanEngine.brief = false;
+        String label = "dtv2_chain_" + (++debrisSeq);
+        markPending(w, comp);
+        Vector3d tipVel = new Vector3d(dirX * fd.pushSpeed(), 0.25, dirZ * fd.pushSpeed());
+        Vector3d tipSpin = new Vector3d(dirZ * fd.tipOmega(), 0, -dirX * fd.tipOmega());
+        TitanEngine.createPart(
+                w,
+                es,
+                label,
+                cells,
+                null,
+                null,
+                new Vector3d(mid).sub(ax, ay, az),
+                List.of(),
+                "elite",
+                mid,
+                new Quaterniond(),
+                null,
+                null,
+                r -> {},
+                q -> {
+                    q.pos.set(mid);
+                    q.rot.identity();
+                    DELAYED_RELEASES.add(
+                            new DelayedRelease(w, q, comp, groundY, tipVel, tipSpin, 3));
+                });
+        TitanEngine.brief = brief;
     }
 
     static void sweepHangingFoliage(World w, SleepingTitanManager.Eye eye, List<int[]> removed) {
@@ -972,8 +1434,10 @@ public final class DestructibleTerrain {
         if (floating.isEmpty()) return;
         Store<EntityStore> es = w.getEntityStore().getStore();
         double surf = root.walker.surface();
+        int spawnedLips = 0;
         for (List<int[]> island : floating) {
             if (island.size() > 120) continue;
+            if (spawnedLips >= 3 && island.size() >= MIN_HERO_ISLAND_BLOCKS) continue;
             if (island.size() < MIN_HERO_ISLAND_BLOCKS) {
                 for (int i = 0; i < island.size(); i++) {
                     int[] c = island.get(i);
@@ -1057,6 +1521,7 @@ public final class DestructibleTerrain {
                                         3));
                     });
             TitanEngine.brief = brief;
+            spawnedLips++;
         }
     }
 
