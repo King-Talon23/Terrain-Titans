@@ -21,7 +21,7 @@ import java.util.Set;
 public final class TerrainFracturePlanner {
     public static final int MIN_HERO_ISLAND_BLOCKS = 12;
 
-    public static final int MAX_BFS_CELLS = 480;
+    public static final int MAX_BFS_CELLS = 640;
 
     static final int KIND_AIR = 0, KIND_SOFT = 1, KIND_GROUND = 2, KIND_STRUCTURE = 3;
     static final int MODE_BREACH_CHUNK = 0, MODE_GRAVITY_DROP = 1, MODE_PIVOT_TOPPLE = 2;

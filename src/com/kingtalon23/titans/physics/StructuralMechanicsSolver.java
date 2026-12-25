@@ -9,9 +9,11 @@ import com.kingtalon23.titans.body.TitanBody;
 import javax.annotation.Nullable;
 
 public final class StructuralMechanicsSolver {
+    private static final double[] LEAD_FRACS = {0.33, 0.66, 1.0};
+
     public static final int MIN_TOPPLE_BLOCKS = 4;
 
-    public static final int MAX_TOPPLE_BLOCKS = 340;
+    public static final int MAX_TOPPLE_BLOCKS = 520;
 
     static final int FAIL_RESIST = 0, FAIL_OVERTURN = 1, FAIL_BREACH = 2, FAIL_SHATTER_TOPPLE = 3;
 
@@ -48,7 +50,11 @@ public final class StructuralMechanicsSolver {
         double ratio = tauApplied / tauResist;
 
         double effWall = Math.max(1.0, depth * fill * fill);
-        double localShearNeeded = props.shearStrength() * (0.34 + 0.14 * Math.min(4.0, effWall));
+        boolean thinOrHollow = fill < 0.55 || depth <= 2.5;
+        double localShearNeeded =
+                thinOrHollow
+                        ? props.shearStrength() * (0.24 + 0.08 * Math.min(2.5, effWall))
+                        : props.shearStrength() * (0.34 + 0.14 * Math.min(4.0, effWall));
         double peakForce = Math.max(lateralForce, verticalForce);
 
         if (isWideAnchored || totalBlocks > MAX_TOPPLE_BLOCKS) {
@@ -77,6 +83,58 @@ public final class StructuralMechanicsSolver {
             return new FailureDecision(FAIL_BREACH, 0, 0, effLever, ratio);
         }
         return new FailureDecision(FAIL_RESIST, 0, 0, effLever, ratio);
+    }
+
+    static boolean shouldPancakeCrush(
+            int compSize,
+            int baseArea,
+            double baseDepth,
+            double baseWidth,
+            double impactForce,
+            MaterialProps props,
+            FailureDecision fd) {
+        if (fd.mode() != FAIL_BREACH) return false;
+        double fill =
+                Math.min(
+                        1.0,
+                        Math.max(1, baseArea)
+                                / Math.max(
+                                        1.0, Math.max(1.0, baseDepth) * Math.max(1.0, baseWidth)));
+        int maxBlocks = fill < 0.65 ? MAX_TOPPLE_BLOCKS : 200;
+        double shearFactor = fill < 0.65 ? 0.40 : 0.45;
+        return compSize <= maxBlocks && impactForce >= props.shearStrength() * shearFactor;
+    }
+
+    static boolean shouldBreakThinIce(int iceThickness, boolean waterOrAirBelow, double footForce) {
+        return waterOrAirBelow
+                && iceThickness >= 1
+                && iceThickness <= 3
+                && footForce >= 4.0 * iceThickness;
+    }
+
+    static boolean shouldCollapseCaveRoof(
+            int crustThickness, int cavernDepthBelow, double footForce) {
+        return footForce >= 18.0
+                && crustThickness >= 1
+                && crustThickness <= 2
+                && cavernDepthBelow >= 4;
+    }
+
+    static int probeThinCaveRoofThickness(int x, int topY, int z, BlockQuery q, double footForce) {
+        if (footForce < 18.0 || q.kind(x, topY, z) != KIND_GROUND) return 0;
+        int crust = 1;
+        int k1 = q.kind(x, topY - 1, z);
+        if (k1 == KIND_GROUND || k1 == KIND_STRUCTURE) {
+            crust = 2;
+            int k2 = q.kind(x, topY - 2, z);
+            if (k2 == KIND_GROUND || k2 == KIND_STRUCTURE) return 0;
+        }
+        int cavern = 0;
+        for (int c = 0; c < 4; c++) {
+            if (q.kind(x, topY - crust - c, z) == KIND_AIR) cavern++;
+            else break;
+        }
+        return shouldCollapseCaveRoof(crust, cavern, footForce) ? crust : 0;
     }
 
     record MaterialProps(

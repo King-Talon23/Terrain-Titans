@@ -155,6 +155,8 @@ public final class ScuttlerBody extends TitanBody {
                 down = new Spring(),
                 open = new Spring(),
                 swing = new Spring();
+        double aim;
+        final Vector3d lastAim = new Vector3d();
 
         Claw(int side, Function<String, Bone> bone) {
             this.side = side;
@@ -755,7 +757,9 @@ public final class ScuttlerBody extends TitanBody {
                 Vector3d at = new Vector3d(),
                         f = new Vector3d(),
                         from = new Vector3d(x, pos.y + 40 * Math.max(1, s), z);
-                if (!rocks.solid(from) && rocks.meets(from, new Vector3d(x, from.y - 90, z), at, f))
+                if (!rocks.solid(from)
+                        && rocks.meets(
+                                from, new Vector3d(x, from.y - 90 * Math.max(1, s), z), at, f))
                     y = at.y;
             }
         }
@@ -978,7 +982,13 @@ public final class ScuttlerBody extends TitanBody {
         else if (mode == Mode.FALL) drops(dt);
         else {
             travels(dt);
+            if (!dying && recoilTimer > 0) {
+                double rf = recoilDtFactor(dt);
+                v *= rf;
+                pace.x *= rf;
+            }
             crawls(dt);
+            if (!dying) drainKnockback(dt, pos);
         }
         if (ship) drains(dt);
         double f = 1 - Math.exp(-10 * dt);
@@ -1205,16 +1215,18 @@ public final class ScuttlerBody extends TitanBody {
         if (goes && ramming > 0)
             want =
                     KinematicRig.lerp(
-                                    n("walk", 9) * q, n("ram", 19) * q, KinematicRig.ease(ramming))
+                                    n("walk", 9) * speedScale(),
+                                    n("ram", 19) * speedScale(),
+                                    KinematicRig.ease(ramming))
                             * able;
         else if (goes)
             want =
                     mode == Mode.LIE
-                            ? k < 2 ? 0 : (runs ? 2.2 : 0) * q
+                            ? k < 2 ? 0 : (runs ? 2.2 : 0) * speedScale()
                             : (sprint && k >= 5
                                             ? n("run", 15)
                                             : creeps ? n("creep", 4) : n("walk", 9))
-                                    * q
+                                    * speedScale()
                                     * able;
         double turn = 0;
         Vector3d left = new Vector3d(up).cross(ahead).normalize();
@@ -1258,10 +1270,10 @@ public final class ScuttlerBody extends TitanBody {
         want *= lets();
         Vector3d want2 = dir != null ? new Vector3d(dir) : new Vector3d(left).mul(lead);
         if (drive.dot(want2) < -0.2 && v > 0.5) want = 0;
-        pace.to(want, (want > pace.x ? 9 : 14) / q, dt);
+        pace.to(want, (want > pace.x ? 9 : 14) * inertiaScale(), dt);
         v = Math.max(0, pace.x);
         if (v < 0.05 && want == 0) v = 0;
-        double most = n("turn", 1.5) / q * able;
+        double most = n("turn", 1.5) * inertiaScale() * able;
         spinTo.to(
                 (mode == Mode.LIE ? runs ? 0.3 : 0 : 1)
                         * KinematicRig.clamp(turn * 5 / q, -most, most)
@@ -1344,7 +1356,9 @@ public final class ScuttlerBody extends TitanBody {
             tips = Math.min(tips + 10 / s * dt, Math.min(k, 2.6) / q);
             if (a > 1e-4) turnTo(out, Math.min(1, tips * dt / a));
         }
-        boolean bare = h > 1.75 * high && f < 0.02;
+        boolean bare =
+                h > 1.75 * high && f < 0.02
+                        || up.y >= 0.4 && holding() == 0 && rocks.below > 1.65 * high;
         boolean few = alive() < least(), none = up.y < 0.4 && holding() < 2;
         if (bare || few || none) {
             if ((clinging += dt) > (bare ? 0.15 : few ? 0.4 : 1.2)) {
@@ -1710,7 +1724,7 @@ public final class ScuttlerBody extends TitanBody {
             Leg l, Vector3d p, Vector3d nn, Vector3d fwd, double wide, Vector3d to, Vector3d face) {
         Vector3d left = new Vector3d(nn).cross(fwd).normalize(),
                 hip = new Vector3d(p).add(new Vector3d(nn).mul(0.15 * high));
-        double reach = 0.97 * (l.l1 + l.l2);
+        double reach = 0.95 * (l.l1 + l.l2);
         l.wait = 0;
         for (double h : new double[] {0.75, 1.9})
             for (double k : new double[] {1, 0.82, 0.66, 1.1}) {
@@ -2202,8 +2216,10 @@ public final class ScuttlerBody extends TitanBody {
                 c.pincer.local.rotationY(d * 0.6 * c.open.x * (1 - e));
                 c.pincer.follow();
             }
-            double aim = act == null || c.side != act.side ? 0 : act.aims();
-            if (aim > 0 && c.arm.alive() && c.claw.alive()) reaches(c, act.aimAt(), aim);
+            double wantAim = act == null || c.side != act.side ? 0 : act.aims();
+            if (wantAim > 0 && act != null) c.lastAim.set(act.aimAt());
+            c.aim += (wantAim - c.aim) * (1 - Math.exp(-16 / q * dt));
+            if (c.aim > 1e-3 && c.arm.alive() && c.claw.alive()) reaches(c, c.lastAim, c.aim);
         }
     }
 
@@ -2212,8 +2228,12 @@ public final class ScuttlerBody extends TitanBody {
         Vector3d hip = l.upper.pos,
                 nn = root.rot.transform(new Vector3d(0, 1, 0)),
                 d = new Vector3d(l.at).sub(hip);
+        if (up.y > 0.6 && slept < 0.05 && mode != Mode.FALL) {
+            double upComp = d.dot(nn), maxUp = mode == Mode.LIE ? 0 : -0.15 * (l.l1 + l.l2);
+            if (upComp > maxUp) d.fma(maxUp - upComp, nn);
+        }
         double far = d.length(),
-                most = 0.995 * (l.l1 + l.l2),
+                most = 0.96 * (l.l1 + l.l2),
                 least = Math.abs(l.l1 - l.l2) * 1.05 + 0.3;
         l.stretch = far / (l.l1 + l.l2);
         Vector3d out = new Vector3d(d).sub(new Vector3d(nn).mul(d.dot(nn))),

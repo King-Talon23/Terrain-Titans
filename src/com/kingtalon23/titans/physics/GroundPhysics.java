@@ -72,8 +72,9 @@ public final class GroundPhysics {
         int vn = 0;
         double minReach = nearY - maxDrop;
 
+        double probeY = nearY + 1.0;
         for (int i = 0; i < 5; i++) {
-            double h = g.top(pts[i][0], pts[i][1], nearY);
+            double h = g.top(pts[i][0], pts[i][1], probeY);
             if (!Double.isNaN(h) && h >= minReach) {
                 hs[i] = h;
                 valid[vn++] = h;
@@ -89,6 +90,9 @@ public final class GroundPhysics {
         Arrays.sort(valid, 0, vn);
         int idx = Math.min(vn - 1, (vn * 3) / 4);
         double soleY = valid[idx];
+        if (!Double.isNaN(hs[0]) && hs[0] > soleY && hs[0] - valid[0] <= 3.5) {
+            soleY = hs[0];
+        }
         boolean needsCrush = (valid[vn - 1] - valid[0]) >= 1.0 && (valid[vn - 1] - valid[0]) <= 3.5;
 
         double hF = Double.isNaN(hs[1]) ? soleY : hs[1];
@@ -111,13 +115,26 @@ public final class GroundPhysics {
     }
 
     public static double arcPeak(Ground g, Vector3d from, Vector3d to, double nearY, double lift) {
-        double hi = Math.max(from.y, to.y);
-        for (int i = 1; i <= 3; i++) {
-            double u = i / 4.0;
-            double mx = from.x + (to.x - from.x) * u;
-            double mz = from.z + (to.z - from.z) * u;
-            double h = g.top(mx, mz, nearY);
+        double baseHi = Math.max(from.y, to.y);
+        double hi = baseHi;
+        double dx = to.x - from.x, dz = to.z - from.z;
+        double stride = Math.hypot(dx, dz);
+        int steps = Math.max(4, Math.min(12, (int) Math.ceil(stride / 1.25)));
+        double rx = stride > 1e-4 ? -dz / stride : 0.0;
+        double rz = stride > 1e-4 ? dx / stride : 0.0;
+        for (int i = 1; i < steps; i++) {
+            double u = (double) i / steps;
+            double mx = from.x + dx * u;
+            double mz = from.z + dz * u;
+            double probeY = Math.max(nearY, hi) + 1.5;
+            double h = g.top(mx, mz, probeY);
             if (!Double.isNaN(h) && h > hi) hi = h;
+            if (stride > 1.0) {
+                for (double side = -1.0; side <= 1.0; side += 2.0) {
+                    double sh = g.top(mx + rx * side, mz + rz * side, probeY);
+                    if (!Double.isNaN(sh) && sh > hi && sh <= baseHi + 4.0) hi = sh;
+                }
+            }
         }
         return hi + lift;
     }
@@ -646,6 +663,8 @@ public final class GroundPhysics {
                     airborne = false;
                     lastImpactDrop = drop;
                     if (drop <= 4.0) {
+                        tipPitch *= 0.2;
+                        tipRoll *= 0.2;
                         tipPitchVel = tipRollVel = 0;
                     }
                     if (drop > 4.0) {

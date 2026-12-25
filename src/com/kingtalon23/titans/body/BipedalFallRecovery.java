@@ -30,8 +30,8 @@ public final class BipedalFallRecovery {
         @Override
         public double top(double x, double z, double near) {
             double y = world.top(x, z, near);
-            for (int i = 0; i < 6 && Double.isNaN(y); i++) y = world.top(x, z, near -= up);
-            for (int i = 0; i < 6 && y - near >= up; i++) y = world.top(x, z, near = y);
+            for (int i = 0; i < 10 && Double.isNaN(y); i++) y = world.top(x, z, near -= up);
+            for (int i = 0; i < 10 && y - near >= up; i++) y = world.top(x, z, near = y);
             return y;
         }
     }

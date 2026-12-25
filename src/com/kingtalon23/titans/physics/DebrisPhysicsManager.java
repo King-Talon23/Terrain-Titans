@@ -57,6 +57,8 @@ public final class DebrisPhysicsManager {
 
     final Map<RubbleBodySimulator.Body, Integer> loud = new IdentityHashMap<>();
 
+    final Map<RubbleBodySimulator.Body, Integer> titanFlinchTick = new IdentityHashMap<>();
+
     final List<TitanPart> members = new ArrayList<>();
 
     public RubbleBodySimulator r;
@@ -680,7 +682,7 @@ public final class DebrisPhysicsManager {
                 for (TitanPart tp : TitanEngine.parts) {
                     if (tp.grid == null
                             || (tp.state != State.ATTACHED && tp.state != State.HOVER)
-                            || tp.blocks.size() < 15) continue;
+                            || tp.blocks.size() < 4) continue;
                     TitanPart tr = TitanEngine.root(tp);
                     if (tr.walker == null
                             || tr.walker.asleep()
@@ -763,6 +765,7 @@ public final class DebrisPhysicsManager {
         double bestScore = -1e18;
         for (DebrisPhysicsManager f : new ArrayList<>(all)) {
             if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty() || f.ticks < 75) continue;
+            if (f.r.afloat() || f.floatingWood()) continue;
             double speed = 0;
             boolean grounded = true;
             for (RubbleBodySimulator.Body b : f.bodies.values()) {
@@ -950,6 +953,13 @@ public final class DebrisPhysicsManager {
             p.pos.set(b.world(whole != null ? new Vector3d(p.pivot).add(origin.get(p)) : p.pivot));
             if (treeRoot != null) brushTrunks(p, b);
             if (felled && b.support != null && b.touching && crushBranch(p, b)) return;
+            if ("titan".equals(b.hitOther)
+                    && b.mass >= 12.0
+                    && b.hit >= 3.5
+                    && ticks > titanFlinchTick.getOrDefault(b, -99) + 15) {
+                titanFlinchTick.put(b, ticks);
+                staggerStruckTitan(b);
+            }
             boolean titanCrush = "titan".equals(b.hitOther) && b.hit >= 1.5;
             if (felled
                     && ticks > 2
@@ -1069,10 +1079,77 @@ public final class DebrisPhysicsManager {
         }
         if (whole == null
                 && !r.afloat()
+                && !floatingWood()
                 && ((death == null || death.done()) && r.atRest() || r.tooLong())) {
             settling = true;
             SafeExecutor.on(w, this::settle);
         }
+    }
+
+    void staggerStruckTitan(RubbleBodySimulator.Body b) {
+        TitanPart hitPart = null;
+        double bestDistSq = Double.POSITIVE_INFINITY;
+        for (TitanPart tp : TitanEngine.parts) {
+            if (tp.grid == null
+                    || (tp.state != State.ATTACHED && tp.state != State.HOVER)
+                    || tp.blocks.size() < 4) continue;
+            TitanPart tr = TitanEngine.root(tp);
+            if (tr.walker == null || tr.walker.asleep() || tr.dying != null) continue;
+            double reach = Math.max(4.0, Math.cbrt(tp.blocks.size()) * 1.35) + b.radius + 2.5;
+            double d2 = tp.pos.distanceSquared(b.hitAt);
+            if (d2 <= reach * reach && d2 < bestDistSq) {
+                bestDistSq = d2;
+                hitPart = tp;
+            }
+        }
+        if (hitPart == null) return;
+        TitanPart hitRoot = TitanEngine.root(hitPart);
+        TitanBody k = hitRoot.walker;
+        if (k == null) return;
+        Vector3d pushDir = new Vector3d(b.v);
+        if (pushDir.lengthSquared() < 1.0) pushDir.set(hitPart.pos).sub(b.x);
+        if (pushDir.lengthSquared() < 1e-6) pushDir.set(0, -1, 0);
+        pushDir.normalize();
+        Vector3d localWay = hitRoot.rot.transformInverse(new Vector3d(pushDir));
+        if (localWay.lengthSquared() > 1e-6) localWay.normalize();
+        Vector3d localHit = hitRoot.rot.transformInverse(new Vector3d(b.hitAt).sub(hitRoot.pos));
+        double high =
+                KinematicRig.clamp(
+                        (b.hitAt.y - k.groundY()) / Math.max(4.0, 14.0 * k.scale) * 2.0 - 1.0,
+                        -1.0,
+                        1.0);
+        double side = KinematicRig.clamp(localHit.x / Math.max(1.5, 4.0 * k.scale), -1.0, 1.0);
+        double strength =
+                KinematicRig.clamp(
+                        (b.mass * b.hit) / (180.0 * Math.max(0.5, k.scale * k.scale)), 0.18, 0.75);
+        k.reflex.hit(localWay, high, side, hitPart.name, strength);
+        k.applyRecoil(new Vector3d(pushDir.x, 0, pushDir.z), strength * 0.45);
+        TitanEngine.log(
+                "DEBRIS STAGGER "
+                        + name
+                        + " -> "
+                        + hitRoot.name
+                        + " part="
+                        + hitPart.name
+                        + " mass="
+                        + Math.round(b.mass)
+                        + " hit="
+                        + String.format("%.1f", b.hit)
+                        + " str="
+                        + String.format("%.2f", strength));
+    }
+
+    boolean floatingWood() {
+        for (RubbleBodySimulator.Body b : r.bodies) {
+            if (b.submerged > 0 && b.mass / Math.max(1.0, b.n) < 1.35) {
+                if (!b.touching) return true;
+                int bx = (int) Math.floor(b.x.x);
+                int by = (int) Math.floor(b.x.y - Math.max(0.5, b.width * 0.5) - 1.0);
+                int bz = (int) Math.floor(b.x.z);
+                if (!stops(block(bx, by, bz)) && !stops(block(bx, by - 1, bz))) return true;
+            }
+        }
+        return false;
     }
 
     final Set<RubbleBodySimulator.Body> down =
@@ -1464,6 +1541,8 @@ public final class DebrisPhysicsManager {
     }
 
     boolean fracture(TitanPart p, RubbleBodySimulator.Body b) {
+        if (DestructibleTerrain.countNearbyGrids(w, p.pos)
+                >= DestructibleTerrain.MAX_TOTAL_GRIDS - 1) return false;
         List<TitanPart.Cell> material = cells.get(b);
         Vector3d strike = b.q.transformInverse(new Vector3d(b.hitAt).sub(b.x)).add(b.com);
         double energy = 0, weight = 0, woodWeight = 0;
@@ -1735,7 +1814,7 @@ public final class DebrisPhysicsManager {
                             List<List<RubbleBodySimulator.Cell>> l = new ArrayList<>();
                             for (RubbleBodySimulator.Body o : lying)
                                 l.add(
-                                        felled
+                                        (felled || o.n <= 400)
                                                 ? RubbleBodySimulator.debrisCells(o)
                                                 : RubbleBodySimulator.cells(o));
                             for (List<RubbleBodySimulator.Cell> q : l)
@@ -2129,9 +2208,11 @@ public final class DebrisPhysicsManager {
                                 if (put) kept[0]++;
                                 else ore.add(new int[] {c.x, c.y, c.z, of.id()});
                             } else if (put) rock.add(new int[] {c.x, c.y, c.z, of.id()});
-                            if (put)
+                            if (put) {
                                 rubble.computeIfAbsent(w, k -> new HashMap<>())
                                         .put(c.key(), of.id());
+                                JoltPhysicsWorld.markDirty(w, c.x, c.y, c.z);
+                            }
                         }
                     });
         }
@@ -2175,6 +2256,7 @@ public final class DebrisPhysicsManager {
                         kept[0]++;
                         rubble.computeIfAbsent(w, k -> new HashMap<>())
                                 .put(TitanShape.key(to[0], to[1], to[2]), c[3]);
+                        JoltPhysicsWorld.markDirty(w, to[0], to[1], to[2]);
                     }
                 });
         int[] bare = new int[1], stand = new int[1];

@@ -84,6 +84,7 @@ public final class DebrisSettlementHandler {
                 if (id <= 0 || OreDistribution.is(id)) continue;
                 String of = block(c);
                 if (!BlockReleaseQueue.set(w, c[0], c[1], c[2], id, 0, 0, 0, 0)) continue;
+                JoltPhysicsWorld.markDirty(w, c[0], c[1], c[2]);
                 Map<Long, Integer> all = rubble.get(w);
                 if (all != null) all.remove(TitanShape.key(c[0], c[1], c[2]));
                 SleepingTitanManager.dust(
@@ -332,9 +333,11 @@ public final class DebrisSettlementHandler {
                     q -> {
                         q.pos.set(mid);
                         q.rot.identity();
-                        for (int[] c : worldCells)
+                        for (int[] c : worldCells) {
                             BlockReleaseQueue.set(
                                     w, c[0], c[1], c[2], c[3], 0, 0, 0, BlockReleaseQueue.SILENT);
+                            JoltPhysicsWorld.markDirty(w, c[0], c[1], c[2]);
+                        }
                         DebrisPhysicsManager f = DebrisPhysicsManager.felled(w, q, null);
                         RubbleBodySimulator.Body b = f.body(q);
                         if (b != null) b.v.set(0, -1.5, 0);
@@ -360,6 +363,8 @@ public final class DebrisSettlementHandler {
             if (!BlockReleaseQueue.set(w, c[0], y, c[2], id, c[3], 0, 0, BlockReleaseQueue.SILENT))
                 continue;
             BlockReleaseQueue.set(w, c[0], c[1], c[2], c[3], 0, 0, 0, BlockReleaseQueue.SILENT);
+            JoltPhysicsWorld.markDirty(w, c[0], y, c[2]);
+            JoltPhysicsWorld.markDirty(w, c[0], c[1], c[2]);
             all.computeIfPresent(TitanShape.key(c[0], y, c[2]), (k, v) -> c[3]);
             return;
         }
@@ -432,9 +437,9 @@ public final class DebrisSettlementHandler {
                     w,
                     SleepingTitanManager.cost(some.size(), SleepingTitanManager.blocksPerTick / 4),
                     () -> {
-                        for (int[] c : some)
+                        for (int[] c : some) {
                             if (OreDistribution.is(c[3])) press(w, c, going, all);
-                            else
+                            else {
                                 BlockReleaseQueue.set(
                                         w,
                                         c[0],
@@ -445,6 +450,9 @@ public final class DebrisSettlementHandler {
                                         0,
                                         0,
                                         BlockReleaseQueue.SILENT);
+                                JoltPhysicsWorld.markDirty(w, c[0], c[1], c[2]);
+                            }
+                        }
                         int[] c = some.get(some.size() / 2);
                         Vector3d at = new Vector3d(c[0] + 0.5, c[1], c[2] + 0.5);
                         if (first)

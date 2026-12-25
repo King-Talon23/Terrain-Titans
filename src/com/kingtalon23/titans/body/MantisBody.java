@@ -126,7 +126,7 @@ public final class MantisBody extends TitanBody {
             holdP = new Quaterniond[2][],
             sleepP = new Quaterniond[2][];
     private final Quaterniond[] tibOpen = new Quaterniond[2], wingUp = new Quaterniond[2];
-    private double warnT = -1;
+    private double warnT = -1, warnShow;
     private double leapYaw, leapTurn;
 
     public final Vector3d pos = new Vector3d();
@@ -625,6 +625,10 @@ public final class MantisBody extends TitanBody {
         return Double.isNaN(h) ? pos.y - hip : h;
     }
 
+    private double deepTop(double x, double z, double near) {
+        return find(x, z, near, 40 * s + 10);
+    }
+
     double find(double x, double z, double near, double far) {
         double win = climbs() + 4, h = world.top(x, z, near);
         if (!Double.isNaN(h) && h < near + win + 0.5) return h;
@@ -825,12 +829,12 @@ public final class MantisBody extends TitanBody {
         if (d > n("leapFar", 54) * s) return "too far";
         if (dy > n("leapUp", 22) * s) return "too high";
         if (dy < -n("leapDown", 40) * s) return "too deep";
-        heading = Math.atan2(dx, dz);
+        double face = Math.atan2(dx, dz);
         return springs(
                 at,
                 there,
                 dy,
-                heading,
+                face,
                 n("leapClear", 5) * s,
                 String.format(
                         "leaps %.0f blocks %s %.0f", d, dy >= 0 ? "up" : "down", Math.abs(dy)));
@@ -1128,6 +1132,7 @@ public final class MantisBody extends TitanBody {
             if (asleep()) sleeps(dt);
             else travels(dt);
             if (phys.airborne || phys.tipping || phys.stunned()) v *= Math.exp(-10 * dt);
+            if (!asleep() && !dying && recoilTimer > 0) v *= recoilDtFactor(dt);
             double dx = Math.sin(heading) * v * dt, dz = Math.cos(heading) * v * dt;
             if (!phys.airborne && rock != null) {
                 GroundPhysics.WallResult mv =
@@ -1151,11 +1156,12 @@ public final class MantisBody extends TitanBody {
             pos.x += dx;
             pos.z += dz;
             heading = KinematicRig.wrap(heading + turn * dt);
+            if (!asleep() && !dying) drainKnockback(dt, pos);
             floor = KinematicRig.lerp(floor, ground(), 1 - Math.exp(-6 * dt));
             boolean can = !lame && !asleep() && !dying && !phys.airborne;
             double step = stepSeconds(), most = Math.toRadians(n("turn", 9)) / q;
             boolean holds = act != null && act.holdsFeet();
-            if (gallop < 0.5)
+            if (gallop == 0)
                 gait.feet(
                         dt,
                         holds,
@@ -1168,17 +1174,19 @@ public final class MantisBody extends TitanBody {
                         step,
                         hip,
                         n("lifts", 2.6),
-                        world,
+                        this::deepTop,
                         clear,
                         floor,
                         onFootLanded);
+            else for (Limb l : leg) if (l.alive() && l.swinging) l.advance(dt);
         }
         sounds(dt);
         poses(dt);
     }
 
     private double stepSeconds() {
-        double base = n("step", 0.9) * q * (legs() < 4 ? 1.25 : 1), walk = n("walk", 4.5) * q;
+        double base = n("step", 0.9) * cadenceScale() * (legs() < 4 ? 1.25 : 1),
+                walk = n("walk", 4.5) * speedScale();
         return base * KinematicRig.clamp(Math.sqrt(walk / Math.max(walk, Math.abs(v))), 0.45, 1);
     }
 
@@ -1220,8 +1228,9 @@ public final class MantisBody extends TitanBody {
     }
 
     private void travels(double dt) {
-        double step = stepSeconds(), most = Math.toRadians(n("turn", 9)) / q;
-        double walk = n("walk", 4.5) * q * learn.speed() * (lame ? 0.2 : legs() < 4 ? 0.6 : 1);
+        double step = stepSeconds(), most = Math.toRadians(n("turn", 9)) * inertiaScale();
+        double walk =
+                n("walk", 4.5) * speedScale() * learn.speed() * (lame ? 0.2 : legs() < 4 ? 0.6 : 1);
         double want = 0, aim = Double.NaN, drive = act == null ? Double.NaN : act.drive();
         if (act != null) {
             if (act.turns() && Math.hypot(act.strike.x - pos.x, act.strike.z - pos.z) > 4 * s)
@@ -1247,8 +1256,11 @@ public final class MantisBody extends TitanBody {
             aim = Double.NaN;
             drive = Double.NaN;
         }
-        if (!Double.isNaN(drive)) v += (drive * q - v) * (1 - Math.exp(-n("charges", 4) * dt / q));
-        else v += (want * gait.beat(step) - v) * (1 - Math.exp(-1.6 * dt / q));
+        if (!Double.isNaN(drive))
+            v +=
+                    (drive * speedScale() - v)
+                            * (1 - Math.exp(-n("charges", 4) * dt * inertiaScale()));
+        else v += (want * gait.beat(step) - v) * (1 - Math.exp(-1.6 * dt * inertiaScale()));
         double to = 0;
         if (!Double.isNaN(aim)) {
             double err = KinematicRig.wrap(aim - heading);
@@ -1310,14 +1322,41 @@ public final class MantisBody extends TitanBody {
         if (Math.abs(v) > 0.5 * n("walk", 4.5) * q) land.sound("SFX_Spider_Run", pos);
     }
 
+    private void solveClamped(Limb b, double dt) {
+        if (b.loose) {
+            b.solve(root.rot, 0, dt);
+            return;
+        }
+        Vector3d hipPos =
+                b.upper.parent.rot.transform(new Vector3d(b.upper.offset)).add(b.upper.parent.pos);
+        double maxY = hipPos.y - 0.22 * b.len, maxR = 0.96 * b.len;
+        if (b.swinging) {
+            double ox = b.goal.x, oy = b.goal.y, oz = b.goal.z;
+            if (b.goal.y > maxY) b.goal.y = maxY;
+            Vector3d d = new Vector3d(b.goal).sub(hipPos);
+            if (d.lengthSquared() > maxR * maxR) b.goal.set(d.normalize(maxR).add(hipPos));
+            b.solve(root.rot, 0, dt);
+            b.goal.set(ox, oy, oz);
+        } else {
+            double ox = b.at.x, oy = b.at.y, oz = b.at.z;
+            if (b.at.y > maxY) b.at.y = maxY;
+            Vector3d d = new Vector3d(b.at).sub(hipPos);
+            if (d.lengthSquared() > maxR * maxR) b.at.set(d.normalize(maxR).add(hipPos));
+            b.solve(root.rot, 0, dt);
+            b.at.set(ox, oy, oz);
+        }
+    }
+
     private void poses(double dt) {
         MantisStrike a = act;
         double wf = n("warnFor", 3.2) * q,
-                show =
+                wantShow =
                         warnT < 0
                                 ? 0
                                 : KinematicRig.ease(
                                         Math.min(warnT / (0.6 * q), (wf - warnT) / (0.8 * q)));
+        warnShow += (wantShow - warnShow) * (1 - Math.exp(-10 / q * dt));
+        double show = warnShow;
         double lieTo =
                 Math.max(
                         KinematicRig.ease(slept),
@@ -1375,6 +1414,7 @@ public final class MantisBody extends TitanBody {
         } else {
             double targetFloor = floor;
             if (!asleep() && !dying && !lame) {
+                boolean wasAir = phys.airborne;
                 double drop =
                         phys.step(
                                 dt,
@@ -1388,15 +1428,33 @@ public final class MantisBody extends TitanBody {
                                 leg,
                                 3,
                                 1.8 * s,
-                                world,
+                                this::deepTop,
                                 rock);
                 if (drop > 4.0) {
                     onFell.run();
-                    onGroundImpact.accept(drop, new Vector3d(pos.x, pos.y - hip, pos.z));
+                    onGroundImpact.accept(drop, new Vector3d(pos.x, pos.y - hip * 0.72, pos.z));
                 }
                 if (phys.airborne || phys.tipping) {
                     targetFloor = pos.y - hip;
                     stand.set(pos.y);
+                    if (phys.airborne) {
+                        for (Limb l : leg)
+                            if (l.alive()) {
+                                l.swinging = false;
+                                l.contact = false;
+                                l.loose = true;
+                            }
+                    }
+                } else if (wasAir) {
+                    floor = pos.y - hip * 0.72;
+                    targetFloor = floor;
+                    stand.set(pos.y);
+                    gait.reset();
+                    for (Limb l : leg)
+                        if (l.alive()) {
+                            l.capture();
+                            l.loose = true;
+                        }
                 } else if (phys.bellyFloorY > -1e8) {
                     targetFloor = Math.max(targetFloor, phys.bellyFloorY - hip);
                 }
@@ -1498,13 +1556,25 @@ public final class MantisBody extends TitanBody {
                 lifted[i] = false;
                 Vector3d h = new Vector3d(b.at);
                 h.y = top(h.x, h.z);
-                b.at.set(h);
-                onFootLanded.accept(b, 1.0);
+                if (Math.abs(b.at.y - h.y) > 0.5 * s)
+                    b.swing(
+                            h,
+                            new Quaterniond(b.footRot),
+                            Math.max(b.at.y, h.y) + 0.2,
+                            0.16 * q,
+                            0.05,
+                            0,
+                            0,
+                            0);
+                else {
+                    b.at.set(h);
+                    onFootLanded.accept(b, 1.0);
+                }
             }
             if (lain > 0.001 && !lifted[i]) {
                 if (!held[i]) {
                     held[i] = true;
-                    b.solve(root.rot, 0, dt);
+                    solveClamped(b, dt);
                     heldU[i].set(b.upper.local);
                     heldL[i].set(b.lower.local);
                 }
@@ -1528,10 +1598,10 @@ public final class MantisBody extends TitanBody {
                         0,
                         Math.cos(heading) * reach * Math.sin(ph));
                 f.y = top(f.x, f.z) + gLift;
-                if (f.distance(hw) > 0.98 * b.len) f.sub(hw).normalize(0.98 * b.len).add(hw);
+                if (f.distance(hw) > 0.96 * b.len) f.sub(hw).normalize(0.96 * b.len).add(hw);
                 b.at.lerp(f, gWeight);
             }
-            b.solve(root.rot, 0, dt);
+            solveClamped(b, dt);
         }
         if (time > nextLook) {
             nextLook = time + (2.5 + 4 * rng.nextDouble()) * q;
@@ -1577,24 +1647,26 @@ public final class MantisBody extends TitanBody {
                 rch = a == null ? 0 : a.reach,
                 hw = a == null ? 0 : a.hold,
                 lw = soft(lain);
+        double armBlend = 1 - Math.exp(-18 / q * dt);
+        Quaterniond armGoal = new Quaterniond();
         for (int i = 0; i < 2; i++) {
             Bone[] b = {armU[i], armM[i], armL[i]};
             for (int j = 0; j < 3; j++) {
                 if (b[j] == null || !b[j].alive()) continue;
-                b[j].local
-                        .identity()
+                armGoal.identity()
                         .slerp(raiseP[i][j], rw)
                         .slerp(cockP[i][j], cw)
                         .slerp(strikeP[i][j], kw)
                         .slerp(reachP[i][j], rch)
                         .slerp(holdP[i][j], hw)
                         .slerp(sleepP[i][j], lw);
+                b[j].local.slerp(armGoal, armBlend).normalize();
                 b[j].follow();
             }
             if (wing[i] != null && wing[i].alive()) {
-                wing[i].local
-                        .identity()
+                armGoal.identity()
                         .slerp(wingUp[i], Math.max(rw, air ? n("hopWings", 0.35) : 0) * (1 - lw));
+                wing[i].local.slerp(armGoal, armBlend).normalize();
                 wing[i].follow();
             }
         }

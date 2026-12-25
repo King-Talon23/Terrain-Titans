@@ -589,23 +589,35 @@ public final class RexWalker extends BipedalWalker {
         said.accept(m);
     }
 
-    private double tailSway;
+    private double tailSway, jawOpen, tailSide, headShake, stompLift;
+    private final double[] tailUp = new double[4];
+    private int stompSide = 1;
 
     private void alive(double dt) {
         RexStrike k = strike;
-        double open = 0.06 + 0.04 * Math.sin(time * 1.3), side = 0, aim = 0, shake = 0, lift = 0;
-        double[] up = new double[4];
+        double wantOpen = 0.06 + 0.04 * Math.sin(time * 1.3),
+                wantSide = 0,
+                wantShake = 0,
+                wantLift = 0;
+        double[] wantUp = new double[4];
         if (k != null && !k.aborted()) {
-            open = Math.max(open, k.jaws());
+            wantOpen = Math.max(wantOpen, k.jaws());
             double[] t = k.tail();
             if (t != null) {
-                System.arraycopy(t, 0, up, 0, 4);
-                side = t[4];
-                aim = t[5];
+                System.arraycopy(t, 0, wantUp, 0, 4);
+                wantSide = t[4];
             }
-            shake = k.shake();
-            lift = k.lift();
+            wantShake = k.shake();
+            wantLift = k.lift();
+            if (wantLift > 0) stompSide = k.side;
         }
+        double blend = 1 - Math.exp(-16 / q * dt);
+        double fastBlend = 1 - Math.exp(-24 / q * dt);
+        jawOpen += (wantOpen - jawOpen) * fastBlend;
+        tailSide += (wantSide - tailSide) * blend;
+        headShake += (wantShake - headShake) * fastBlend;
+        stompLift += (wantLift - stompLift) * fastBlend;
+        for (int i = 0; i < 4; i++) tailUp[i] += (wantUp[i] - tailUp[i]) * blend;
         tailSway += dt * (1.3 + speed() * 0.12);
         double walk = Math.min(1, speed() / 4);
         for (int i = 0; i < 4; i++) {
@@ -613,17 +625,17 @@ public final class RexWalker extends BipedalWalker {
             double w = Math.toRadians((2 + 3 * walk) * Math.sin(tailSway * 2 - i * 0.7));
             tail[i].local
                     .identity()
-                    .rotateY(w - Math.toRadians(side) / 4)
-                    .rotateX(Math.toRadians(up[i]) + Math.toRadians(3) * walk);
+                    .rotateY(w - Math.toRadians(tailSide) / 4)
+                    .rotateX(Math.toRadians(tailUp[i]) + Math.toRadians(3) * walk);
         }
-        if (shake != 0) head.local.rotateY(shake);
-        if (jaw.alive()) jaw.local.identity().rotateX(Math.toRadians(36) * open);
-        if (lift > 0 && k != null) {
-            Limb l = k.side > 0 ? legL : legR;
+        if (Math.abs(headShake) > 1e-4) head.local.rotateY(headShake);
+        if (jaw.alive()) jaw.local.identity().rotateX(Math.toRadians(36) * jawOpen);
+        if (stompLift > 1e-3) {
+            Limb l = stompSide > 0 ? legL : legR;
             if (l.alive()) {
-                l.upper.local.rotateX(Math.toRadians(-52 * lift));
-                l.lower.local.rotateX(Math.toRadians(74 * lift));
-                if (l.end != null) l.end.local.rotateX(Math.toRadians(-24 * lift));
+                l.upper.local.rotateX(Math.toRadians(-52 * stompLift));
+                l.lower.local.rotateX(Math.toRadians(74 * stompLift));
+                if (l.end != null) l.end.local.rotateX(Math.toRadians(-24 * stompLift));
             }
         }
         follow();
@@ -694,6 +706,11 @@ public final class RexWalker extends BipedalWalker {
     @Override
     public boolean ready() {
         return !asleep() && strike == null && super.ready();
+    }
+
+    @Override
+    public boolean readyToStrike() {
+        return !asleep() && strike == null && super.readyToStrike();
     }
 
     @Override

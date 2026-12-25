@@ -204,16 +204,36 @@ final class TortoiseGait {
                     0,
                     0);
         } else {
-            p.y = pos.y - hip - 4.0 * s;
-            l.swing(
-                    p,
-                    new Quaterniond().rotationY(round),
-                    Math.max(p.y, l.at.y) + lifts * 0.4 * s,
-                    step,
-                    0.1,
-                    0,
-                    0,
-                    0);
+            Vector3d pull = new Vector3d(p).lerp(new Vector3d(pos.x, p.y, pos.z), 0.45);
+            GroundPhysics.FootSample rim =
+                    GroundPhysics.sampleFoot(
+                            world, pull.x, pull.z, pos.y - hip + 4 * s, round, l, maxDrop);
+            if (rim.grounded()) {
+                pull.y = rim.y() + 0.15 * s;
+                double apex =
+                        GroundPhysics.arcPeak(
+                                world, l.at, pull, pos.y - hip + 4 * s, lifts * 0.7 * s);
+                l.swing(
+                        pull,
+                        GroundPhysics.footRot(round, rim.pitch(), rim.roll()),
+                        apex,
+                        step,
+                        0.1,
+                        0,
+                        0,
+                        0);
+            } else {
+                p.y = pos.y - hip - 2.5 * s;
+                l.swing(
+                        p,
+                        new Quaterniond().rotationY(round),
+                        Math.max(p.y, l.at.y) + lifts * 0.3 * s,
+                        step,
+                        0.1,
+                        0,
+                        0,
+                        0);
+            }
         }
         for (int k = 0; k < 4; k++) if (ORDER[k] == pick) next = (k + 1) % 4;
         since = 0;

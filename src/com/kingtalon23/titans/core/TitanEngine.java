@@ -79,6 +79,7 @@ import com.kingtalon23.titans.physics.LooseVoxelSplitter;
 import com.kingtalon23.titans.physics.OverhangCollapseTracker;
 import com.kingtalon23.titans.physics.StructuralJoint;
 import com.kingtalon23.titans.physics.TerrainImpactHandler;
+import com.kingtalon23.titans.physics.TitanCollision;
 import com.kingtalon23.titans.shape.OreDistribution;
 import com.kingtalon23.titans.shape.TitanShape;
 import com.kingtalon23.titans.wake.BurrowController;
@@ -1122,7 +1123,7 @@ public final class TitanEngine {
 
     static long counted;
 
-    static void broke(TitanPart p, int x, int y, int z) {
+    public static void broke(TitanPart p, int x, int y, int z) {
         p.marked = true;
         World active = world;
         if (active != null && p.state == State.ATTACHED)
@@ -1634,6 +1635,7 @@ public final class TitanEngine {
             slices.clear();
             DebrisSettlementHandler.clear();
             DestructibleTerrain.closed(w);
+            TitanCollision.closed(w);
             SilkWebTrap.closed(w);
             EmberProjectile.closed(w);
             ParkedTitanStore.closed(w);
@@ -1761,12 +1763,10 @@ public final class TitanEngine {
             DebrisPhysicsManager.tickAll(w, store);
             CombatMoveSelector.waves(w, store, dt);
             at = PerformanceProfiler.lap("falling parts and waves", at);
-            separateTitans();
             DestructibleTerrain.tick(w);
             for (TitanPart p : parts)
                 if (p.waking != null) p.waking.pose(dt);
                 else if (p.walker != null && p.state == State.HOVER) walkTick(store, w, p, dt);
-            separateTitans();
             at = PerformanceProfiler.lap("mind, fight and body", at);
             for (TitanPart p : parts) {
                 switch (p.state) {
@@ -1802,6 +1802,7 @@ public final class TitanEngine {
             }
             at = PerformanceProfiler.lap("placing the parts", at);
             DestructibleTerrain.tick(w);
+            TitanCollision.tick(w);
             at = PerformanceProfiler.lap("what its limbs run into", at);
             InteriorRoomManager.tick(w, store);
             healTick(store, dt);
@@ -2626,6 +2627,7 @@ public final class TitanEngine {
         SleepingTitanManager.stopAll();
         ActiveTitanStore.clear();
         TerrainImpactHandler.clear();
+        TitanCollision.clear();
         swayRate = 0;
         swayYaw = 0;
         reply.accept("cleared " + n + " part(s)");

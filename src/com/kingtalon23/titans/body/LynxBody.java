@@ -145,6 +145,9 @@ public final class LynxBody extends TitanBody {
     private double leapCrouch, leapFly, leapLand, leapHigh, leapCooldown;
     private final Vector3d leapV = new Vector3d();
     private final Vector3d leapFrom = new Vector3d(), leapTo = new Vector3d();
+    private final Vector3d[] leapFoot = {
+        new Vector3d(), new Vector3d(), new Vector3d(), new Vector3d()
+    };
     private boolean leapLanded;
     int leaps;
     private final Bone neck, jaw, tail;
@@ -541,12 +544,12 @@ public final class LynxBody extends TitanBody {
     }
 
     double top(double x, double z) {
-        double h = find(x, z, pos.y - hip, 40 * s + 10);
+        double h = find(x, z, pos.y - hip, Math.max(80, 64 * s + 48));
         return Double.isNaN(h) ? pos.y - hip : h;
     }
 
     double find(double x, double z, double near, double far) {
-        double win = climbs() + 4, h = world.top(x, z, near);
+        double win = Math.max(4, Math.min(climbs(), climbs() * s) + 4), h = world.top(x, z, near);
         if (!Double.isNaN(h) && h < near + win + 0.5) return h;
         if (!Double.isNaN(h)) {
             for (double up = near + win; up <= near + far; up += win) {
@@ -760,7 +763,10 @@ public final class LynxBody extends TitanBody {
                         * Math.max(1, q * 0.85);
         leapLand = leapCrouch;
         leapV.set(Math.sin(yaw()), 0, Math.cos(yaw())).mul(Math.max(0, v));
-        for (Limb l : leg) if (l.alive() && l.swinging) l.capture();
+        for (int i = 0; i < 4; i++) {
+            if (leg[i].alive() && leg[i].swinging) leg[i].capture();
+            leapFoot[i].set(landing(i));
+        }
         leapT = 0;
         leapLanded = false;
         v = 0;
@@ -829,27 +835,32 @@ public final class LynxBody extends TitanBody {
                 l = leapLand,
                 crouch = n("leapCrouchDeep", 3.5) * s,
                 end = c + f + l;
-        double u = KinematicRig.clamp((leapT - c) / f, 0, 1),
-                e = KinematicRig.ease(u),
-                arc = Math.sin(Math.PI * u);
-        double dip =
-                crouch
-                        * (KinematicRig.bump(leapT / (2 * c))
-                                + KinematicRig.bump((leapT - c - f + l) / (2 * l)));
+        double u = KinematicRig.clamp((leapT - c) / f, 0, 1);
+        double hx = KinematicRig.lerp(u, KinematicRig.ease(u), 0.18);
+        double parabola = 4.0 * u * (1.0 - u);
+        double crouchDip =
+                leapT < c ? crouch * Math.sin(Math.PI * KinematicRig.clamp(leapT / c, 0, 1)) : 0;
+        double landDip =
+                leapT > c + f
+                        ? crouch
+                                * 1.15
+                                * Math.sin(Math.PI * KinematicRig.clamp((leapT - c - f) / l, 0, 1))
+                        : 0;
+        double dip = crouchDip + landDip;
         if (!leapLanded && leapT >= c + f) {
             leapLanded = true;
             lands();
         }
         double ey =
                 leapTo.y >= leapFrom.y
-                        ? KinematicRig.ease(KinematicRig.clamp(u / 0.6, 0, 1))
-                        : KinematicRig.ease(KinematicRig.clamp((u - 0.5) / 0.5, 0, 1));
+                        ? KinematicRig.ease(KinematicRig.clamp(u / 0.55, 0, 1))
+                        : KinematicRig.ease(KinematicRig.clamp((u - 0.45) / 0.55, 0, 1));
         double tc = Math.min(leapT, c), carry = tc - tc * tc / (2 * c);
         double fx = leapFrom.x + leapV.x * carry, fz = leapFrom.z + leapV.z * carry;
         pos.set(
-                KinematicRig.lerp(fx, leapTo.x, e),
-                KinematicRig.lerp(leapFrom.y, leapTo.y, ey) + leapHigh * arc * arc - dip,
-                KinematicRig.lerp(fz, leapTo.z, e));
+                KinematicRig.lerp(fx, leapTo.x, hx),
+                KinematicRig.lerp(leapFrom.y, leapTo.y, ey) + leapHigh * parabola - dip,
+                KinematicRig.lerp(fz, leapTo.z, hx));
         stand.set(pos.y);
         if (leapT >= end) {
             leapT = -1;
@@ -1012,6 +1023,7 @@ public final class LynxBody extends TitanBody {
                 v *= Math.exp(-3 * dt);
                 turn *= Math.exp(-3 * dt);
             }
+            if (!asleep() && !dying && recoilTimer > 0) v *= recoilDtFactor(dt);
             if (!phys.falling() && !phys.tipping) {
                 double stepDx = Math.sin(heading) * v * dt, stepDz = Math.cos(heading) * v * dt;
                 GroundPhysics.WallResult wr =
@@ -1033,6 +1045,7 @@ public final class LynxBody extends TitanBody {
                 if (wr.blocked()) v *= 0.25;
                 heading = KinematicRig.wrap(heading + turn * dt);
             }
+            if (!asleep() && !dying) drainKnockback(dt, pos);
             floor = KinematicRig.lerp(floor, ground(), 1 - Math.exp(-6 * dt));
             boolean can = !lame && !asleep() && !dying && !phys.falling() && !phys.stunned();
             double step = stepSeconds(), most = Math.toRadians(n("turn", 9)) / q;
@@ -1070,19 +1083,23 @@ public final class LynxBody extends TitanBody {
                                 Math.max(2.0 * s, leg[0].half),
                                 world,
                                 rock);
-                if (drop > 3.0) {
+                if (phys.falling() || phys.tipping) floor = pos.y - hip;
+                if (drop > 0) {
                     floor = pos.y - hip;
                     stand.set(pos.y);
-                    onGroundImpact.accept(drop, new Vector3d(pos.x, pos.y - hip * 0.72, pos.z));
-                    for (int i = 0; i < 4; i++)
-                        if (leg[i].alive()) {
-                            Vector3d p =
-                                    new Vector3d(rest[i]).rotateY(heading).add(pos.x, 0, pos.z);
-                            p.y = top(p.x, p.z);
-                            leg[i].at.set(p);
-                            leg[i].swinging = false;
-                            leg[i].contact = true;
-                        }
+                    if (drop > 3.0)
+                        onGroundImpact.accept(drop, new Vector3d(pos.x, pos.y - hip * 0.72, pos.z));
+                    if (drop > 1.0) {
+                        for (int i = 0; i < 4; i++)
+                            if (leg[i].alive()) {
+                                Vector3d p =
+                                        new Vector3d(rest[i]).rotateY(heading).add(pos.x, 0, pos.z);
+                                p.y = top(p.x, p.z);
+                                leg[i].at.set(p);
+                                leg[i].swinging = false;
+                                leg[i].contact = true;
+                            }
+                    }
                 }
             }
         }
@@ -1101,17 +1118,23 @@ public final class LynxBody extends TitanBody {
     }
 
     private double stepSeconds() {
-        double base = n("step", 0.9) * q * (legs() < 4 ? 1.25 : 1), walk = n("walk", 4.5) * q;
+        double base = n("step", 0.9) * cadenceScale() * (legs() < 4 ? 1.25 : 1),
+                walk = n("walk", 4.5) * speedScale();
         return base * KinematicRig.clamp(Math.sqrt(walk / Math.max(walk, Math.abs(v))), 0.45, 1);
     }
 
     private double ground() {
-        double h = 0;
+        double h = 0, far = Math.max(80, 64 * s + 48);
+        int n = 0;
         for (Vector3d r : rest) {
             Vector3d p = new Vector3d(r).rotateY(heading);
-            h += top(pos.x + p.x, pos.z + p.z) / 4;
+            double t = find(pos.x + p.x, pos.z + p.z, pos.y - hip, far);
+            if (!Double.isNaN(t)) {
+                h += t;
+                n++;
+            }
         }
-        return h;
+        return n > 0 ? h / n : pos.y - hip;
     }
 
     private void begins() {
@@ -1142,10 +1165,10 @@ public final class LynxBody extends TitanBody {
     }
 
     private void travels(double dt) {
-        double step = stepSeconds(), most = Math.toRadians(n("turn", 9)) / q;
+        double step = stepSeconds(), most = Math.toRadians(n("turn", 9)) * inertiaScale();
         double walk =
                 n("walk", 4.5)
-                        * q
+                        * speedScale()
                         * learn.speed()
                         * (lame ? 0.2 : legs() < 4 ? 0.6 : 1)
                         * KinematicRig.lerp(1, n("stalkSpeed", 0.5), stalk);
@@ -1174,8 +1197,11 @@ public final class LynxBody extends TitanBody {
             aim = Double.NaN;
             drive = Double.NaN;
         }
-        if (!Double.isNaN(drive)) v += (drive * q - v) * (1 - Math.exp(-n("charges", 4) * dt / q));
-        else v += (want * gait.beat(step) - v) * (1 - Math.exp(-1.6 * dt / q));
+        if (!Double.isNaN(drive))
+            v +=
+                    (drive * speedScale() - v)
+                            * (1 - Math.exp(-n("charges", 4) * dt * inertiaScale()));
+        else v += (want * gait.beat(step) - v) * (1 - Math.exp(-1.6 * dt * inertiaScale()));
         double to = 0;
         if (!Double.isNaN(aim)) {
             double err = KinematicRig.wrap(aim - heading);
@@ -1268,17 +1294,25 @@ public final class LynxBody extends TitanBody {
         double[] k = gait.lean(dt, q, Math.toRadians(2.0));
         double sway = Math.toRadians(n("sway", 1.2));
         boolean air = leapT >= 0;
-        double leapPitch = 0;
+        double leapPitch = 0, leapHeadPitch = 0;
         if (air) {
-            double c = leapCrouch, f = leapFly, u = (leapT - c) / f;
-            leapPitch =
-                    leapT < c
-                            ? -Math.toRadians(4) * KinematicRig.ease(leapT / c)
-                            : leapT < c + f
-                                    ? Math.toRadians(14)
-                                            * Math.sin(Math.PI * KinematicRig.clamp(u, 0, 1) - 0.0)
-                                            * (u < 0.5 ? 1 : -0.8)
-                                    : 0;
+            double c = leapCrouch, f = leapFly, l = leapLand;
+            if (leapT < c) {
+                double cu = KinematicRig.clamp(leapT / c, 0, 1);
+                leapPitch = -Math.toRadians(9) * Math.sin(Math.PI * cu);
+                leapHeadPitch = 0.28 * Math.sin(Math.PI * cu);
+            } else if (leapT < c + f) {
+                double u = KinematicRig.clamp((leapT - c) / f, 0, 1);
+                leapPitch = Math.toRadians(u < 0.5 ? 20 : 16) * Math.sin(2.0 * Math.PI * u);
+                leapHeadPitch =
+                        u < 0.45
+                                ? -0.22 * Math.sin(Math.PI * u / 0.45)
+                                : 0.26 * Math.sin(Math.PI * (u - 0.45) / 0.55);
+            } else {
+                double lu = KinematicRig.clamp((leapT - c - f) / l, 0, 1);
+                leapPitch = -Math.toRadians(7) * Math.sin(Math.PI * lu);
+                leapHeadPitch = 0.22 * Math.sin(Math.PI * lu);
+            }
         }
         pitch.to(
                 (air ? leapPitch : up * 0.85 + 0.3 * sway * k[1]) * (1 - sunk),
@@ -1336,15 +1370,6 @@ public final class LynxBody extends TitanBody {
             for (Limb l : leg) if (l.alive()) l.capture();
             gait.reset();
         }
-        double ft =
-                air
-                        ? KinematicRig.clamp(
-                                Math.min(
-                                        (leapT - leapCrouch * 0.7) / (0.5 * q),
-                                        (leapCrouch + leapFly - leapT) / (0.6 * q)),
-                                0,
-                                1)
-                        : 0;
         for (int i = 0; i < 4; i++) {
             Limb b = leg[i];
             if (!b.alive()) {
@@ -1356,50 +1381,109 @@ public final class LynxBody extends TitanBody {
                 }
                 continue;
             }
-            double raise =
-                    air
-                            ? KinematicRig.ease(ft)
-                            : i < 2 ? Math.max(lift, i == pawLeg ? paw : 0) : kick;
-            if (air && !lifted[i]) {
-                lifted[i] = true;
-                keep[i].set(b.at);
-            }
-            if ((raise > 0.01 || air && lifted[i]) && !b.swinging) {
+            Vector3d hw = root.rot.transform(new Vector3d(b.upper.offset)).add(root.pos);
+            boolean front = i < 2;
+            double ls = i % 2 == 0 ? 1 : -1;
+            if (air && !b.swinging) {
                 if (!lifted[i]) {
                     lifted[i] = true;
                     keep[i].set(b.at);
-                    rising[i] = 0;
+                    leapFoot[i].set(landing(i));
                 }
-                rising[i] = Math.min(raise, rising[i] + dt / (0.4 * q));
-                Vector3d hw = root.rot.transform(new Vector3d(b.upper.offset)).add(root.pos);
-                boolean front = i < 2;
-                double sw = front && i == pawLeg ? paw : 0,
-                        out = front ? lift * (a == null ? 0 : a.reachOut) : 0;
-                double ls = i % 2 == 0 ? 1 : -1;
-                Vector3d tuck =
-                        root.rot
-                                .transform(
-                                        new Vector3d(
-                                                ls * b.len * (0.2 - 0.5 * sw * across),
-                                                -0.55 * b.len
-                                                        + sw * 0.25 * b.len
-                                                        + out * 0.2 * b.len
-                                                        + (front ? 0 : 0.3 * kick * b.len),
-                                                (front
-                                                                ? 0.45 + 0.35 * sw + 0.2 * out
-                                                                : -0.4 - 0.55 * kick)
-                                                        * b.len))
-                                .add(hw);
-                if (air)
-                    b.at.set(leapT < leapCrouch + 0.5 * leapFly ? keep[i] : landing(i))
-                            .lerp(tuck, KinematicRig.ease(raise));
-                else b.at.set(keep[i]).lerp(tuck, KinematicRig.ease(rising[i]));
-            } else if (lifted[i] && !air) {
-                lifted[i] = false;
-                Vector3d h = new Vector3d(b.at);
-                h.y = top(h.x, h.z);
-                b.at.set(h);
-                onFootLanded.accept(b, 1.0);
+                Vector3d liveLand = landing(i);
+                liveLand.y = Math.min(liveLand.y, leapTo.y - hip + 2.5 * s);
+                leapFoot[i].lerp(liveLand, 1 - Math.exp(-12.0 * dt));
+                double c = leapCrouch, f = leapFly;
+                double stag = (i % 2 == 0 ? 0.0 : 0.045);
+                double sideX = ls * 0.14 * b.len;
+                double uLeg = KinematicRig.clamp((leapT - c) / f - stag, 0, 1);
+                if (leapT < c * 0.85) {
+                    b.at.set(keep[i]);
+                } else if (leapT < c + f) {
+                    double airBlend =
+                            KinematicRig.ease(
+                                    KinematicRig.clamp(
+                                            Math.min(
+                                                    (leapT - c * 0.85) / (0.22 * q),
+                                                    (c + f - leapT) / (0.22 * q)),
+                                            0,
+                                            1));
+                    double ly, lz;
+                    if (front) {
+                        if (uLeg < 0.38) {
+                            double k2 = KinematicRig.ease(uLeg / 0.38);
+                            ly = KinematicRig.lerp(-0.72, -0.36, k2);
+                            lz = KinematicRig.lerp(0.12, 0.42, k2);
+                        } else {
+                            double k2 = KinematicRig.ease((uLeg - 0.38) / 0.62);
+                            ly = KinematicRig.lerp(-0.36, -0.82, k2);
+                            lz = KinematicRig.lerp(0.42, 0.60, k2);
+                        }
+                    } else {
+                        if (uLeg < 0.28) {
+                            double k2 = KinematicRig.ease(uLeg / 0.28);
+                            ly = KinematicRig.lerp(-0.78, -0.74, k2);
+                            lz = KinematicRig.lerp(-0.15, -0.70, k2);
+                        } else if (uLeg < 0.72) {
+                            double k2 = KinematicRig.ease((uLeg - 0.28) / 0.44);
+                            ly = KinematicRig.lerp(-0.74, -0.44, k2);
+                            lz = KinematicRig.lerp(-0.70, -0.10, k2);
+                        } else {
+                            double k2 = KinematicRig.ease((uLeg - 0.72) / 0.28);
+                            ly = KinematicRig.lerp(-0.44, -0.84, k2);
+                            lz = KinematicRig.lerp(-0.10, -0.24, k2);
+                        }
+                    }
+                    Vector3d airPos =
+                            root.rot.transform(new Vector3d(sideX, ly * b.len, lz * b.len)).add(hw);
+                    Vector3d base = leapT < c + 0.5 * f ? keep[i] : leapFoot[i];
+                    b.at.set(base).lerp(airPos, airBlend);
+                } else {
+                    b.at.lerp(leapFoot[i], 1 - Math.exp(-16.0 * dt));
+                }
+            } else {
+                double raise = front ? Math.max(lift, i == pawLeg ? paw : 0) : kick;
+                if ((raise > 0.01 || (lifted[i] && rising[i] > 0.01)) && !b.swinging) {
+                    if (!lifted[i]) {
+                        lifted[i] = true;
+                        keep[i].set(b.at);
+                        rising[i] = 0;
+                    }
+                    double rate = raise > rising[i] ? dt / (0.4 * q) : dt / (0.28 * q);
+                    rising[i] =
+                            raise > rising[i]
+                                    ? Math.min(raise, rising[i] + rate)
+                                    : Math.max(raise, rising[i] - rate);
+                    if (rising[i] > 0.35) {
+                        Vector3d home = new Vector3d(rest[i]).rotateY(heading).add(pos.x, 0, pos.z);
+                        home.y = top(home.x, home.z);
+                        keep[i].lerp(home, 1 - Math.exp(-8.0 * dt));
+                    }
+                    double sw = front && i == pawLeg ? paw : 0,
+                            out = front ? lift * (a == null ? 0 : a.reachOut) : 0;
+                    Vector3d tuck =
+                            root.rot
+                                    .transform(
+                                            new Vector3d(
+                                                    ls * b.len * (0.2 - 0.5 * sw * across),
+                                                    -0.55 * b.len
+                                                            + sw * 0.25 * b.len
+                                                            + out * 0.2 * b.len
+                                                            + (front ? 0 : 0.3 * kick * b.len),
+                                                    (front
+                                                                    ? 0.45 + 0.35 * sw + 0.2 * out
+                                                                    : -0.4 - 0.55 * kick)
+                                                            * b.len))
+                                    .add(hw);
+                    b.at.set(keep[i]).lerp(tuck, KinematicRig.ease(rising[i]));
+                } else if (lifted[i]) {
+                    lifted[i] = false;
+                    rising[i] = 0;
+                    Vector3d h = new Vector3d(b.at);
+                    h.y = top(h.x, h.z);
+                    b.at.set(h);
+                    onFootLanded.accept(b, 1.0);
+                }
             }
             if (lain > 0.001 && !lifted[i]) {
                 if (!held[i]) {
@@ -1418,8 +1502,7 @@ public final class LynxBody extends TitanBody {
             if (gallop > 0 && !lifted[i] && !b.swinging) {
                 double ph = 2 * Math.PI * (gaitPhase + (i < 2 ? 0 : 0.5) + (i % 2 == 0 ? 0 : 0.08)),
                         gWeight = KinematicRig.ease(gallop);
-                Vector3d hw = root.rot.transform(new Vector3d(b.upper.offset)).add(root.pos),
-                        f = new Vector3d(rest[i]).rotateY(heading).add(pos.x, 0, pos.z);
+                Vector3d f = new Vector3d(rest[i]).rotateY(heading).add(pos.x, 0, pos.z);
                 double amp = runs ? 1 : gallop * gallop,
                         reach = 0.42 * b.len * amp,
                         gLift = Math.max(0, Math.cos(ph)) * 0.35 * b.len * amp;
@@ -1431,6 +1514,12 @@ public final class LynxBody extends TitanBody {
                 if (f.distance(hw) > 0.98 * b.len) f.sub(hw).normalize(0.98 * b.len).add(hw);
                 b.at.lerp(f, gWeight);
             }
+            if (!lifted[i] || air) {
+                double maxFootY = hw.y - (air ? 0.34 : 0.45) * b.len;
+                if (b.at.y > maxFootY) b.at.y = maxFootY;
+            }
+            double dist = b.at.distance(hw);
+            if (dist > 0.96 * b.len) b.at.sub(hw).normalize(0.96 * b.len).add(hw);
             b.solve(root.rot, 0, dt);
         }
         if (time > nextLook) {
@@ -1457,8 +1546,12 @@ public final class LynxBody extends TitanBody {
             wy = KinematicRig.lerp(wy, a.headYaw, a.weight);
             wp = KinematicRig.lerp(wp, a.headPitch, a.weight);
         }
-        headYaw.to(wy + reflex.headYaw, (a != null && a.whips() ? 7 : 2.8) / q, dt);
-        headPitch.to(wp + reflex.headPitch, (a != null && a.whips() ? 7 : 2.8) / q, dt);
+        if (air) {
+            wy = 0;
+            wp = leapHeadPitch;
+        }
+        headYaw.to(wy + reflex.headYaw, (a != null && a.whips() ? 7 : air ? 6 : 2.8) / q, dt);
+        headPitch.to(wp + reflex.headPitch, (a != null && a.whips() ? 7 : air ? 6 : 2.8) / q, dt);
         double np = headPitch.x > 0 ? 0.85 * headPitch.x : 0.3 * headPitch.x,
                 hp = headPitch.x > 0 ? 0.35 * headPitch.x : 0.7 * headPitch.x;
         if (neck.alive()) {

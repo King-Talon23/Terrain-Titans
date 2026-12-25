@@ -432,19 +432,38 @@ public final class TortoiseWalker extends TitanBody {
     }
 
     public double top(double x, double z) {
-        double h = world.top(x, z, pos.y - hip + 6 * s);
+        double near = pos.y - hip, far = Math.max(80, 40 * s + 20);
+        double h = find(x, z, near, far);
         if (!Double.isNaN(h)) return h;
         if (rock != null) {
             int bx = (int) Math.floor(x),
                     bz = (int) Math.floor(z),
-                    from = (int) Math.floor(pos.y - hip + 8 * s);
-            for (int y = from; y > from - 40 * s - 20; y--) {
+                    from = (int) Math.floor(near + 8 * s);
+            for (int y = from; y > from - far; y--) {
                 int r = rock.at(bx, y, bz);
                 if (r < 0) break;
                 if (r == 1) return y + 1;
             }
         }
-        return pos.y - hip;
+        return near;
+    }
+
+    double find(double x, double z, double near, double far) {
+        double win = Math.max(4.0, Math.min(climbs() + 4, climbs() * s + 4)),
+                h = world.top(x, z, near);
+        if (!Double.isNaN(h) && h < near + win + 0.5) return h;
+        if (!Double.isNaN(h)) {
+            for (double up = near + win; up <= near + far; up += win) {
+                double t = world.top(x, z, up);
+                if (!Double.isNaN(t) && t < up + win + 0.5) return t;
+            }
+            return Double.NaN;
+        }
+        for (double dn = near - win; dn >= near - far; dn -= win) {
+            double t = world.top(x, z, dn);
+            if (!Double.isNaN(t)) return t;
+        }
+        return Double.NaN;
     }
 
     @Override
@@ -711,6 +730,7 @@ public final class TortoiseWalker extends TitanBody {
             v *= Math.exp(-3 * dt);
             turn *= Math.exp(-3 * dt);
         }
+        if (!asleep() && !dying && recoilTimer > 0) v *= recoilDtFactor(dt);
         boolean croc = g.kind == TitanSpecies.SEWERCROC;
         double hipH = hip * (croc ? 0.66 : 1.0);
         if (!phys.falling() && !phys.tipping) {
@@ -734,6 +754,7 @@ public final class TortoiseWalker extends TitanBody {
             if (wr.blocked()) v *= 0.25;
             heading = KinematicRig.wrap(heading + turn * dt);
         }
+        if (!asleep() && !dying) drainKnockback(dt, pos);
         floor = KinematicRig.lerp(floor, ground(), 1 - Math.exp(-6 * dt));
         boolean can = !lame && !asleep() && !dying && !phys.falling() && !phys.stunned();
         double step = n("step", 1.3) * q * (croc ? 0.68 : 1.0) * (legs() < 4 ? 1.25 : 1),
@@ -756,6 +777,7 @@ public final class TortoiseWalker extends TitanBody {
                 floor,
                 onFootLanded);
         if (!asleep()) {
+            boolean wasAir = phys.falling();
             double drop =
                     phys.step(
                             dt,
@@ -771,10 +793,9 @@ public final class TortoiseWalker extends TitanBody {
                             Math.max(2.2 * s, leg[0].half),
                             world,
                             rock);
-            if (drop > 3.0) {
+            if (wasAir && !phys.falling()) {
                 floor = pos.y - hipH;
                 stand.set(pos.y);
-                onGroundImpact.accept(drop, new Vector3d(pos.x, pos.y - hipH * 0.72, pos.z));
                 for (int i = 0; i < 4; i++)
                     if (leg[i].alive()) {
                         Vector3d p = new Vector3d(rest[i]).rotateY(heading).add(pos.x, 0, pos.z);
@@ -783,6 +804,8 @@ public final class TortoiseWalker extends TitanBody {
                         leg[i].swinging = false;
                         leg[i].contact = true;
                     }
+                if (drop > 3.0)
+                    onGroundImpact.accept(drop, new Vector3d(pos.x, pos.y - hipH * 0.72, pos.z));
             }
         }
         steams(dt);
@@ -828,8 +851,8 @@ public final class TortoiseWalker extends TitanBody {
     }
 
     private void travels(double dt) {
-        double step = n("step", 1.3) * q * (legs() < 4 ? 1.25 : 1),
-                most = Math.toRadians(n("turn", 6)) / q;
+        double step = n("step", 1.3) * cadenceScale() * (legs() < 4 ? 1.25 : 1),
+                most = Math.toRadians(n("turn", 6)) * inertiaScale();
         double walk =
                 n("stride", 13)
                         * s
@@ -861,8 +884,9 @@ public final class TortoiseWalker extends TitanBody {
             aim = Double.NaN;
         }
         double drive = act == null ? Double.NaN : act.drive();
-        if (!Double.isNaN(drive)) v += (drive * q - v) * (1 - Math.exp(-5 * dt / q));
-        else v += (want * gait.beat(step) - v) * (1 - Math.exp(-1.3 * dt / q));
+        if (!Double.isNaN(drive))
+            v += (drive * speedScale() - v) * (1 - Math.exp(-5 * dt * inertiaScale()));
+        else v += (want * gait.beat(step) - v) * (1 - Math.exp(-1.3 * dt * inertiaScale()));
         double to = 0;
         if (!Double.isNaN(aim)) {
             double err = KinematicRig.wrap(aim - heading);
@@ -983,12 +1007,12 @@ public final class TortoiseWalker extends TitanBody {
                 }
                 continue;
             }
+            Vector3d hw = root.rot.transform(new Vector3d(b.upper.offset)).add(root.pos);
             if (i < 2 && lift > 0.01 && !b.swinging) {
                 if (!lifted[i]) {
                     lifted[i] = true;
                     keep[i].set(b.at);
                 }
-                Vector3d hw = root.rot.transform(new Vector3d(b.upper.offset)).add(root.pos);
                 Vector3d tuck =
                         root.rot
                                 .transform(
@@ -1009,6 +1033,11 @@ public final class TortoiseWalker extends TitanBody {
                 b.at.set(h);
                 onFootLanded.accept(b, 1.0);
             }
+            Vector3d target = b.swinging ? b.goal : b.at;
+            double maxFootY = hw.y - (b.swinging || lifted[i] ? 0.28 : 0.34) * b.len;
+            if (target.y > maxFootY) target.y = maxFootY;
+            double dist = target.distance(hw);
+            if (dist > 0.96 * b.len) target.sub(hw).normalize(0.96 * b.len).add(hw);
             if (drawnIn > 0.001 && !lifted[i]) {
                 if (!held[i]) {
                     held[i] = true;

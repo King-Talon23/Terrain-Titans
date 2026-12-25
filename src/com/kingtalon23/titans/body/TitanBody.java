@@ -31,6 +31,19 @@ public abstract class TitanBody {
     public final TitanShape shape;
     public final double scale;
     public final Bone root, head;
+
+    final double cadenceScale() {
+        return Math.pow(Math.max(0.1, scale), 0.70);
+    }
+
+    final double speedScale() {
+        return Math.pow(Math.max(0.1, scale), 0.30);
+    }
+
+    final double inertiaScale() {
+        return Math.pow(Math.max(0.1, scale), -0.75);
+    }
+
     public CombatLearning learn;
     public Consumer<String> log = s -> {};
 
@@ -44,8 +57,51 @@ public abstract class TitanBody {
     public double waited;
     public double low, leanIn;
     double recoilTimer, recoilScale = 1.0;
+    final Vector3d knockVel = new Vector3d();
+    final Vector3d knockPush = new Vector3d();
     public final ImpactReflexController reflex;
     public boolean started;
+
+    public void applyCollisionImpulse(Vector3d sep, Vector3d deltaVel, double stagger) {
+        if (sep != null) {
+            knockPush.x += sep.x;
+            knockPush.z += sep.z;
+        }
+        if (deltaVel != null) {
+            knockVel.x += deltaVel.x;
+            knockVel.z += deltaVel.z;
+        }
+        double maxV = 18.0;
+        double h2 = knockVel.x * knockVel.x + knockVel.z * knockVel.z;
+        if (h2 > maxV * maxV) {
+            double s = maxV / Math.sqrt(h2);
+            knockVel.x *= s;
+            knockVel.z *= s;
+        }
+        if (stagger > 0.01) {
+            recoilTimer = Math.max(recoilTimer, stagger);
+            recoilScale = Math.min(recoilScale, 0.35);
+        }
+    }
+
+    boolean drainKnockback(double dt, Vector3d pos) {
+        boolean moved = false;
+        if (knockPush.lengthSquared() > 1e-8) {
+            pos.x += knockPush.x;
+            pos.z += knockPush.z;
+            knockPush.zero();
+            moved = true;
+        }
+        if (knockVel.lengthSquared() > 1e-4) {
+            pos.x += knockVel.x * dt;
+            pos.z += knockVel.z * dt;
+            double damp = Math.exp(-5.5 * dt);
+            knockVel.mul(damp);
+            if (knockVel.lengthSquared() < 1e-4) knockVel.zero();
+            moved = true;
+        }
+        return moved;
+    }
 
     public void applyRecoil(Vector3d pushBack, double strength) {
         double s = KinematicRig.clamp(strength, 0.1, 0.65);
@@ -55,7 +111,8 @@ public abstract class TitanBody {
             Vector3d d = new Vector3d(pushBack.x, 0, pushBack.z);
             if (d.lengthSquared() > 1e-6) {
                 d.normalize().mul(0.18 * s);
-                root.pos.add(d);
+                knockPush.x += d.x;
+                knockPush.z += d.z;
             }
         }
     }

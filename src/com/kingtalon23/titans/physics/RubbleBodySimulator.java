@@ -958,9 +958,9 @@ public final class RubbleBodySimulator {
         for (Body b : bodies) {
             if (!b.touching && time < 3.5) return false;
             if (b.v.length() > 0.18 || b.w.length() > 0.10) return false;
-            if (b.quiet < 60 || b.isLong() && b.rise() > 50 && time < 2.5 * limit) return false;
+            if (b.quiet < 90 || b.isLong() && b.rise() > 50 && time < 2.5 * limit) return false;
         }
-        return calm >= 2.0 * Math.sqrt(scale);
+        return calm > 2.8 * Math.sqrt(scale);
     }
 
     boolean tooLong() {

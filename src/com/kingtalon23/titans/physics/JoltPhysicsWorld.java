@@ -6,6 +6,7 @@ import com.hypixel.hytale.server.core.universe.world.World;
 import com.kingtalon23.titans.core.TitanEngine;
 import com.kingtalon23.titans.core.TitanPart;
 
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 import java.io.InputStream;
@@ -32,7 +33,7 @@ final class JoltPhysicsWorld {
 
     private static final int PATCH_SHIFT = 3;
     private static final int PATCH_SIZE = 1 << PATCH_SHIFT;
-    private static final float CONVEX_RAD = 0.015f;
+    private static final float CONVEX_RAD = 0.008f;
 
     private static final AtomicBoolean INIT_ATTEMPTED = new AtomicBoolean(false);
     private static volatile boolean AVAILABLE = false;
@@ -160,6 +161,7 @@ final class JoltPhysicsWorld {
         final Vector3d lastVel = new Vector3d();
         final Vector3d lastAng = new Vector3d();
         volatile boolean touching;
+        volatile boolean touchingTerrain;
         volatile boolean hitKinematic;
         volatile double maxCollision;
         volatile double maxLanded;
@@ -186,11 +188,17 @@ final class JoltPhysicsWorld {
         final int blockCount;
         final ShapeRefC shapeRef;
         final Vector3d shapeComOffset;
+        final double boundingRadius;
 
-        KinShapeCache(int blockCount, ShapeRefC shapeRef, Vector3d shapeComOffset) {
+        KinShapeCache(
+                int blockCount,
+                ShapeRefC shapeRef,
+                Vector3d shapeComOffset,
+                double boundingRadius) {
             this.blockCount = blockCount;
             this.shapeRef = shapeRef;
             this.shapeComOffset = shapeComOffset;
+            this.boundingRadius = boundingRadius;
         }
     }
 
@@ -289,6 +297,7 @@ final class JoltPhysicsWorld {
                 double hy,
                 double hz) {
             e.touching = true;
+            if (otherLayer == LAYER_TERRAIN) e.touchingTerrain = true;
             if (otherLayer == LAYER_KINEMATIC) e.hitKinematic = true;
             if (relN > e.maxCollision) {
                 e.maxCollision = relN;
@@ -333,10 +342,14 @@ final class JoltPhysicsWorld {
         ps.setGravity(0f, (float) -RubbleBodySimulator.G, 0f);
 
         PhysicsSettings settings = ps.getPhysicsSettings();
-        settings.setPenetrationSlop(0.006f);
-        settings.setBaumgarte(0.25f);
-        settings.setNumVelocitySteps(10);
-        settings.setNumPositionSteps(3);
+        settings.setPenetrationSlop(0.005f);
+        settings.setBaumgarte(0.35f);
+        settings.setSpeculativeContactDistance(0.18f);
+        settings.setLinearCastThreshold(0.25f);
+        settings.setLinearCastMaxPenetration(0.05f);
+        settings.setMaxPenetrationDistance(0.5f);
+        settings.setNumVelocitySteps(12);
+        settings.setNumPositionSteps(4);
         settings.setAllowSleeping(true);
         settings.setTimeBeforeSleep(2.2f);
         ps.setPhysicsSettings(settings);
@@ -446,6 +459,7 @@ final class JoltPhysicsWorld {
         if (count == 0) return null;
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        double maxDistSq = 0;
         for (TitanPart.Cell c : p.blocks) {
             int x = c.x(), y = c.y(), z = c.z();
             if (x < minX) minX = x;
@@ -454,7 +468,11 @@ final class JoltPhysicsWorld {
             if (y > maxY) maxY = y;
             if (z < minZ) minZ = z;
             if (z > maxZ) maxZ = z;
+            double dx = x + 0.5 - p.pivot.x, dy = y + 0.5 - p.pivot.y, dz = z + 0.5 - p.pivot.z;
+            double d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > maxDistSq) maxDistSq = d2;
         }
+        double boundingRadius = Math.sqrt(maxDistSq) + 1.0;
         int nx = maxX - minX + 1, ny = maxY - minY + 1, nz = maxZ - minZ + 1;
         int stride = (long) nx * ny * nz > 120_000L ? 2 : 1;
         int gnx = (nx + stride - 1) / stride,
@@ -530,7 +548,7 @@ final class JoltPhysicsWorld {
             ShapeRefC ref = res.get();
             gs = new GreedyShape(ref, new Vector3d());
         }
-        KinShapeCache cache = new KinShapeCache(count, gs.shapeRef, gs.comOffset);
+        KinShapeCache cache = new KinShapeCache(count, gs.shapeRef, gs.comOffset, boundingRadius);
         kinShapes.put(p, cache);
         return cache;
     }
@@ -594,11 +612,6 @@ final class JoltPhysicsWorld {
                         bi.activateBody(e.joltId);
                     }
                 }
-                e.touching = false;
-                e.hitKinematic = false;
-                e.maxCollision = 0;
-                e.maxLanded = 0;
-                e.hitOther = null;
                 stepped.add(e);
             }
         }
@@ -621,49 +634,24 @@ final class JoltPhysicsWorld {
 
         syncKinematics(kinematicParts, stepped);
 
-        Vector3d sampleWorld = new Vector3d();
-        Vec3 curV = new Vec3(), curW = new Vec3();
+        applyBuoyancy(stepped);
+
         for (DynEntry e : stepped) {
-            RubbleBodySimulator.Body b = e.body;
-            b.submerged = 0;
-            if (e.owner.liquid == null || b.volumeSamples == null || b.volumeSamples.length == 0)
-                continue;
-            int wetCount = 0;
-            for (Vector3d sp : b.volumeSamples) {
-                sampleWorld.set(sp);
-                b.q.transform(sampleWorld).add(b.x);
-                if (e.owner.liquid.at(
-                        (int) Math.floor(sampleWorld.x),
-                        (int) Math.floor(sampleWorld.y),
-                        (int) Math.floor(sampleWorld.z))) {
-                    wetCount++;
-                }
-            }
-            if (wetCount == 0) continue;
-            double sub = wetCount / (double) b.volumeSamples.length;
-            b.submerged = sub;
-            double density = b.mass / Math.max(1.0, b.n);
-            double buoyAcc = RubbleBodySimulator.G * (1.35 / Math.max(0.35, density)) * sub;
-            bi.getLinearVelocity(e.joltId, curV);
-            bi.getAngularVelocity(e.joltId, curW);
-            float dragLin = (float) Math.pow(0.84, sub);
-            float dragAng = (float) Math.pow(0.80, sub);
-            float nvx = curV.getX() * dragLin;
-            float nvy = (float) ((curV.getY() + buoyAcc * RubbleBodySimulator.DT) * dragLin);
-            float nvz = curV.getZ() * dragLin;
-            if (density < 1.35 && nvy > 3.5f) nvy = 3.5f;
-            bi.activateBody(e.joltId);
-            bi.setLinearVelocity(e.joltId, nvx, nvy, nvz);
-            bi.setAngularVelocity(
-                    e.joltId, curW.getX() * dragAng, curW.getY() * dragAng, curW.getZ() * dragAng);
+            e.touching = false;
+            e.touchingTerrain = false;
+            e.hitKinematic = false;
+            e.maxCollision = 0;
+            e.maxLanded = 0;
+            e.hitOther = null;
         }
 
-        ps.update((float) RubbleBodySimulator.DT, 2, tempAlloc, jobSystem);
+        ps.update((float) RubbleBodySimulator.DT, 4, tempAlloc, jobSystem);
 
         RVec3 jPos = new RVec3();
         Quat jRot = new Quat();
         Vec3 jVel = new Vec3();
         Vec3 jAng = new Vec3();
+        Vector3d preVel = new Vector3d();
         for (DynEntry e : stepped) {
             RubbleBodySimulator.Body b = e.body;
             bi.getPositionAndRotation(e.joltId, jPos, jRot);
@@ -685,6 +673,7 @@ final class JoltPhysicsWorld {
             }
             if (velClamped) bi.setLinearVelocity(e.joltId, vx, vy, vz);
 
+            preVel.set(e.lastVel);
             b.q.set(jRot.getX(), jRot.getY(), jRot.getZ(), jRot.getW()).normalize();
             b.q.transform(e.shapeComOffset, tmpOff);
             b.x.set(
@@ -716,33 +705,95 @@ final class JoltPhysicsWorld {
                 double secForce = (b.mass / 12.0) * e.maxLanded;
                 World fw = activeFalls.get(0).w;
                 if (fw != null && secForce >= 5.0) {
-                    DestructibleTerrain.handleSecondaryImpact(fw, b.hitAt, e.lastVel, secForce);
+                    DestructibleTerrain.handleSecondaryImpact(fw, b.hitAt, preVel, secForce);
                 }
             }
         }
 
         for (DebrisPhysicsManager f : activeFalls) {
-            RubbleBodySimulator r = f.r;
-            r.time += RubbleBodySimulator.DT;
-            boolean slow = true;
-            for (RubbleBodySimulator.Joint j : r.joints) slow &= j.open;
-            double ok = Math.sqrt(r.scale) * (1 + 2 * Math.max(0, r.time / r.limit - 0.7));
-            for (RubbleBodySimulator.Body b : r.bodies) {
-                DynEntry e = dynByBody.get(b);
-                boolean asleep = e != null && !bi.isActive(e.joltId);
-                double linSpd = b.v.length();
-                double angSpd = b.w.length();
-                boolean still =
-                        (asleep || (b.touching && linSpd < 0.18 && angSpd < 0.10)) && r.time >= 0.4;
-                if (asleep) b.touching = true;
-                b.quiet = still ? b.quiet + 1 : 0;
-                slow &= still;
-            }
-            r.calm =
-                    slow
-                            ? r.calm + RubbleBodySimulator.DT
-                            : Math.max(0, r.calm - 2 * RubbleBodySimulator.DT);
+            updateRestState(f.r);
         }
+    }
+
+    private void applyBuoyancy(List<DynEntry> stepped) {
+        Vector3d sampleWorld = new Vector3d();
+        Vec3 curV = new Vec3(), curW = new Vec3();
+        for (DynEntry e : stepped) {
+            RubbleBodySimulator.Body b = e.body;
+            b.submerged = 0;
+            if (e.owner.liquid == null || b.volumeSamples == null || b.volumeSamples.length == 0)
+                continue;
+            int wetCount = 0;
+            for (Vector3d sp : b.volumeSamples) {
+                sampleWorld.set(sp);
+                b.q.transform(sampleWorld).add(b.x);
+                if (e.owner.liquid.at(
+                        (int) Math.floor(sampleWorld.x),
+                        (int) Math.floor(sampleWorld.y),
+                        (int) Math.floor(sampleWorld.z))) {
+                    wetCount++;
+                }
+            }
+            if (wetCount == 0) continue;
+            double sub = wetCount / (double) b.volumeSamples.length;
+            b.submerged = sub;
+            double density = b.mass / Math.max(1.0, b.n);
+            boolean buoyant = density < 1.35;
+            if (!buoyant && !bi.isActive(e.joltId)) continue;
+            double buoyAcc = RubbleBodySimulator.G * (1.35 / Math.max(0.35, density)) * sub;
+            if (buoyant && !e.touchingTerrain && sub > 0.05 && sub < 0.95) {
+                buoyAcc += Math.sin(tickCount * 0.11 + (e.joltId & 31)) * 1.4;
+            }
+            bi.addForce(e.joltId, 0f, (float) (Math.max(1.0, b.mass) * buoyAcc), 0f);
+            bi.getLinearVelocity(e.joltId, curV);
+            bi.getAngularVelocity(e.joltId, curW);
+            float dragLin = (float) Math.pow(0.84, sub);
+            float dragAng = (float) Math.pow(0.80, sub);
+            float nvx = curV.getX() * dragLin;
+            float nvy = curV.getY() * dragLin;
+            float nvz = curV.getZ() * dragLin;
+            if (buoyant && nvy > 3.5f) nvy = 3.5f;
+            if (buoyant || curV.lengthSq() > 0.002f) {
+                bi.setLinearVelocity(e.joltId, nvx, nvy, nvz);
+            }
+            if (buoyant || curW.lengthSq() > 0.002f) {
+                bi.setAngularVelocity(
+                        e.joltId,
+                        curW.getX() * dragAng,
+                        curW.getY() * dragAng,
+                        curW.getZ() * dragAng);
+            }
+        }
+    }
+
+    private void updateRestState(RubbleBodySimulator r) {
+        r.time += RubbleBodySimulator.DT;
+        boolean slow = true;
+        for (RubbleBodySimulator.Joint j : r.joints) slow &= j.open;
+        for (RubbleBodySimulator.Body b : r.bodies) {
+            DynEntry e = dynByBody.get(b);
+            boolean asleep = e != null && !bi.isActive(e.joltId);
+            double density = b.mass / Math.max(1.0, b.n);
+            boolean buoyantFloat =
+                    b.submerged > 0 && density < 1.35 && (e == null || !e.touchingTerrain);
+            if (buoyantFloat) {
+                b.touching = false;
+                b.quiet = 0;
+                slow = false;
+                continue;
+            }
+            double linSpd = b.v.length();
+            double angSpd = b.w.length();
+            boolean still =
+                    (asleep || (b.touching && linSpd < 0.18 && angSpd < 0.10)) && r.time >= 0.4;
+            if (asleep) b.touching = true;
+            b.quiet = still ? b.quiet + 1 : 0;
+            slow &= still;
+        }
+        r.calm =
+                slow
+                        ? r.calm + RubbleBodySimulator.DT
+                        : Math.max(0, r.calm - 2 * RubbleBodySimulator.DT);
     }
 
     void stepStandalone(
@@ -762,14 +813,18 @@ final class JoltPhysicsWorld {
         for (RubbleBodySimulator.Body b : r.bodies) {
             DynEntry e = dynByBody.get(b);
             if (e == null) e = createDynBody(b, r);
+            stepped.add(e);
+        }
+        syncTerrain(terrainSolid, stepped);
+        applyBuoyancy(stepped);
+        for (DynEntry e : stepped) {
             e.touching = false;
+            e.touchingTerrain = false;
             e.hitKinematic = false;
             e.maxCollision = 0;
             e.maxLanded = 0;
             e.hitOther = null;
-            stepped.add(e);
         }
-        syncTerrain(terrainSolid, stepped);
 
         List<Integer> tmpKins = new ArrayList<>();
         for (RubbleBodySimulator.Kinematic kp : testKinematics) {
@@ -818,7 +873,7 @@ final class JoltPhysicsWorld {
             tmpKins.add(kid);
         }
 
-        ps.update((float) RubbleBodySimulator.DT, 2, tempAlloc, jobSystem);
+        ps.update((float) RubbleBodySimulator.DT, 4, tempAlloc, jobSystem);
 
         for (int kid : tmpKins) {
             bi.removeBody(kid);
@@ -846,7 +901,7 @@ final class JoltPhysicsWorld {
             b.collision = e.maxCollision;
             b.landed = e.maxLanded;
         }
-        r.time += RubbleBodySimulator.DT;
+        updateRestState(r);
     }
 
     private DynEntry createDynBody(RubbleBodySimulator.Body b, RubbleBodySimulator owner) {
@@ -866,10 +921,10 @@ final class JoltPhysicsWorld {
                         (float) b.q.w,
                         EMotionType.Dynamic,
                         layer);
-        cfg.setFriction(0.68f);
-        cfg.setRestitution(0.10f);
-        cfg.setLinearDamping(0.08f);
-        cfg.setAngularDamping(0.14f);
+        cfg.setFriction(0.48f);
+        cfg.setRestitution(0.22f);
+        cfg.setLinearDamping(0.05f);
+        cfg.setAngularDamping(0.06f);
         cfg.setMaxLinearVelocity(22.0f);
         cfg.setMaxAngularVelocity(7.5f);
         cfg.setMotionQuality(EMotionQuality.LinearCast);
@@ -898,15 +953,22 @@ final class JoltPhysicsWorld {
 
     private void syncTerrain(RubbleBodySimulator.Solid solid, List<DynEntry> stepped) {
         Map<Long, int[]> needed = new HashMap<>();
+        double dt = RubbleBodySimulator.DT;
+        double gravDrop = 0.5 * RubbleBodySimulator.G * dt * dt;
         for (DynEntry e : stepped) {
             RubbleBodySimulator.Body b = e.body;
-            int r = (int) Math.ceil(b.radius) + 3;
-            int x0 = ((int) Math.floor(b.x.x) - r) >> PATCH_SHIFT;
-            int x1 = ((int) Math.floor(b.x.x) + r) >> PATCH_SHIFT;
-            int z0 = ((int) Math.floor(b.x.z) - r) >> PATCH_SHIFT;
-            int z1 = ((int) Math.floor(b.x.z) + r) >> PATCH_SHIFT;
-            int y0 = Math.max(-64, (int) Math.floor(b.x.y) - r - 6);
-            int y1 = Math.min(320, (int) Math.floor(b.x.y) + r + 3);
+            double nxPos = b.x.x + b.v.x * dt;
+            double nyPos = b.x.y + b.v.y * dt - gravDrop;
+            double nzPos = b.x.z + b.v.z * dt;
+            int r = (int) Math.ceil(b.radius) + 4;
+            int x0 = ((int) Math.floor(Math.min(b.x.x, nxPos)) - r) >> PATCH_SHIFT;
+            int x1 = ((int) Math.floor(Math.max(b.x.x, nxPos)) + r) >> PATCH_SHIFT;
+            int z0 = ((int) Math.floor(Math.min(b.x.z, nzPos)) - r) >> PATCH_SHIFT;
+            int z1 = ((int) Math.floor(Math.max(b.x.z, nzPos)) + r) >> PATCH_SHIFT;
+            int rawY0 = (int) Math.floor(Math.min(b.x.y, nyPos)) - r - 8;
+            int rawY1 = (int) Math.floor(Math.max(b.x.y, nyPos)) + r + 4;
+            int y0 = Math.max(-64, (rawY0 & ~15) - 16);
+            int y1 = Math.min(320, ((rawY1 + 15) & ~15) + 16);
             for (int px = x0; px <= x1; px++) {
                 for (int pz = z0; pz <= z1; pz++) {
                     long k = patchKey(px, pz);
@@ -920,6 +982,7 @@ final class JoltPhysicsWorld {
             }
         }
 
+        boolean anyDirtyRebuilt = false;
         for (Map.Entry<Long, int[]> me : needed.entrySet()) {
             long k = me.getKey();
             int[] rg = me.getValue();
@@ -930,6 +993,7 @@ final class JoltPhysicsWorld {
                 existing.lastUsedTick = tickCount;
                 continue;
             }
+            if (dirty) anyDirtyRebuilt = true;
             if (existing != null) {
                 y0 = Math.min(y0, existing.minY);
                 y1 = Math.max(y1, existing.maxY);
@@ -979,6 +1043,9 @@ final class JoltPhysicsWorld {
             }
             patches.put(k, new TerrainPatch(px, pz, y0, y1, jid, ref, tickCount));
         }
+        if (anyDirtyRebuilt) {
+            for (DynEntry e : stepped) bi.activateBody(e.joltId);
+        }
 
         if (tickCount % 30 == 0 && patches.size() > 64) {
             Iterator<TerrainPatch> it = patches.values().iterator();
@@ -998,13 +1065,17 @@ final class JoltPhysicsWorld {
     private void syncKinematics(List<TitanPart> kinematicParts, List<DynEntry> stepped) {
         Vector3d tmpOff = new Vector3d();
         for (TitanPart tp : kinematicParts) {
-            double kRad = Math.max(2.5, Math.cbrt(tp.blocks.size()) * 1.15);
+            KinShapeCache cached = kinShapes.get(tp);
+            double kRad =
+                    cached != null
+                            ? cached.boundingRadius
+                            : Math.max(6.0, Math.cbrt(tp.blocks.size()) * 2.5);
             boolean near = false;
             for (DynEntry e : stepped) {
-                double reach = e.body.radius + kRad + 3.0;
+                double reach = e.body.radius + kRad + 3.5;
                 if (e.body.x.distanceSquared(tp.pos) <= reach * reach) {
                     near = true;
-                    break;
+                    bi.activateBody(e.joltId);
                 }
             }
             if (!near) continue;
@@ -1020,17 +1091,20 @@ final class JoltPhysicsWorld {
                 ke = null;
             }
             if (ke == null) {
-                tp.previousRot.transform(shape.shapeComOffset, tmpOff);
+                boolean prevValid = tp.previousPos.distanceSquared(tp.pos) < 64.0;
+                Vector3d startPos = prevValid ? tp.previousPos : tp.pos;
+                Quaterniond startRot = prevValid ? tp.previousRot : tp.rot;
+                startRot.transform(shape.shapeComOffset, tmpOff);
                 BodyCreationSettings cfg =
                         new BodyCreationSettings(
                                 shape.shapeRef.getPtr(),
-                                tp.previousPos.x - ox + tmpOff.x,
-                                tp.previousPos.y - oy + tmpOff.y,
-                                tp.previousPos.z - oz + tmpOff.z,
-                                (float) tp.previousRot.x,
-                                (float) tp.previousRot.y,
-                                (float) tp.previousRot.z,
-                                (float) tp.previousRot.w,
+                                startPos.x - ox + tmpOff.x,
+                                startPos.y - oy + tmpOff.y,
+                                startPos.z - oz + tmpOff.z,
+                                (float) startRot.x,
+                                (float) startRot.y,
+                                (float) startRot.z,
+                                (float) startRot.w,
                                 EMotionType.Kinematic,
                                 LAYER_KINEMATIC);
                 cfg.setFriction(0.75f);
