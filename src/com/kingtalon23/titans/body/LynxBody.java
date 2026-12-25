@@ -1023,7 +1023,11 @@ public final class LynxBody extends TitanBody {
                 v *= Math.exp(-3 * dt);
                 turn *= Math.exp(-3 * dt);
             }
-            if (!asleep() && !dying && recoilTimer > 0) v *= recoilDtFactor(dt);
+            if (!asleep() && !dying && recoilTimer > 0) {
+                double rf = recoilDtFactor(dt);
+                if (recoilTimer > 0.05 && v > 0) v = 0;
+                else v *= rf;
+            }
             if (!phys.falling() && !phys.tipping) {
                 double stepDx = Math.sin(heading) * v * dt, stepDz = Math.cos(heading) * v * dt;
                 GroundPhysics.WallResult wr =
@@ -1514,6 +1518,7 @@ public final class LynxBody extends TitanBody {
                 if (f.distance(hw) > 0.98 * b.len) f.sub(hw).normalize(0.98 * b.len).add(hw);
                 b.at.lerp(f, gWeight);
             }
+            double ox = b.at.x, oy = b.at.y, oz = b.at.z;
             if (!lifted[i] || air) {
                 double maxFootY = hw.y - (air ? 0.34 : 0.45) * b.len;
                 if (b.at.y > maxFootY) b.at.y = maxFootY;
@@ -1521,6 +1526,7 @@ public final class LynxBody extends TitanBody {
             double dist = b.at.distance(hw);
             if (dist > 0.96 * b.len) b.at.sub(hw).normalize(0.96 * b.len).add(hw);
             b.solve(root.rot, 0, dt);
+            b.at.set(ox, oy, oz);
         }
         if (time > nextLook) {
             nextLook = time + (2.5 + 4 * rng.nextDouble()) * q;

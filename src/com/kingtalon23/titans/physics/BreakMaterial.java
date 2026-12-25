@@ -36,7 +36,7 @@ enum BreakMaterial {
             case SNOW -> 0.45;
             case BRANCH, PLANK -> 0.8;
             case TIMBER -> 1;
-            case ICE -> 1.15;
+            case ICE -> 0.52;
             case HARDWOOD -> 1.4;
             case SOIL, SAND -> 2.4;
             case BRICK, SANDSTONE -> 3.2;

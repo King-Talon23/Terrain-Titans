@@ -385,6 +385,21 @@ final class JoltPhysicsWorld {
             double comX,
             double comY,
             double comZ) {
+        return buildGreedyCompound(occ, nx, ny, nz, baseX, baseY, baseZ, comX, comY, comZ, 0.0f);
+    }
+
+    private static GreedyShape buildGreedyCompound(
+            boolean[] occ,
+            int nx,
+            int ny,
+            int nz,
+            double baseX,
+            double baseY,
+            double baseZ,
+            double comX,
+            double comY,
+            double comZ,
+            float skinPad) {
         boolean[] used = new boolean[occ.length];
         StaticCompoundShapeSettings comp = new StaticCompoundShapeSettings();
         int boxCount = 0;
@@ -428,7 +443,9 @@ final class JoltPhysicsWorld {
                     float cx = (float) (baseX + x + sx * 0.5 - comX);
                     float cy = (float) (baseY + y + sy * 0.5 - comY);
                     float cz = (float) (baseZ + z + sz * 0.5 - comZ);
-                    float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
+                    float hx = sx * 0.5f + skinPad,
+                            hy = sy * 0.5f + skinPad,
+                            hz = sz * 0.5f + skinPad;
                     float cr = Math.min(CONVEX_RAD, Math.min(hx, Math.min(hy, hz)) * 0.25f);
                     comp.addShape(cx, cy, cz, new BoxShapeSettings(hx, hy, hz, cr));
                     boxCount++;
@@ -449,7 +466,17 @@ final class JoltPhysicsWorld {
         boolean[] occ = new boolean[cell.length];
         for (int i = 0; i < cell.length; i++) occ[i] = cell[i] != 0;
         return buildGreedyCompound(
-                occ, nx, ny, nz, b.gridX0(), b.gridY0(), b.gridZ0(), b.com.x, b.com.y, b.com.z);
+                occ,
+                nx,
+                ny,
+                nz,
+                b.gridX0(),
+                b.gridY0(),
+                b.gridZ0(),
+                b.com.x,
+                b.com.y,
+                b.com.z,
+                0.02f);
     }
 
     private KinShapeCache getOrBuildPartShape(TitanPart p) {

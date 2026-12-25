@@ -984,8 +984,13 @@ public final class ScuttlerBody extends TitanBody {
             travels(dt);
             if (!dying && recoilTimer > 0) {
                 double rf = recoilDtFactor(dt);
-                v *= rf;
-                pace.x *= rf;
+                if (recoilTimer > 0.05 && v > 0) {
+                    v = 0;
+                    if (pace.x > 0) pace.x = 0;
+                } else {
+                    v *= rf;
+                    pace.x *= rf;
+                }
             }
             crawls(dt);
             if (!dying) drainKnockback(dt, pos);

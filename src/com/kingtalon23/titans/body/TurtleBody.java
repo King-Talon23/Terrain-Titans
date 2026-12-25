@@ -1361,7 +1361,7 @@ public final class TurtleBody extends TitanBody {
                                         : KinematicRig.lerp(
                                                 1, 1.5, KinematicRig.ease((phase - 0.58) / 0.42))),
                 f = dead ? 0 : force.x * uneven;
-        double most = Math.toRadians(n("turn", 4)) / q,
+        double most = Math.toRadians(n("turn", 4)) * inertiaScale(),
                 t = KinematicRig.clamp(turn / most, -1.2, 1.2);
         for (int i = 0; i < 4; i++) {
             Limb l = leg[i];

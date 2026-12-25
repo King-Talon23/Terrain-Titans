@@ -181,12 +181,12 @@ public final class SandwichBody extends TitanBody {
             if (Math.abs(diff) > Math.toRadians(moving ? 5 : faceWithin)) {
                 double step = KinematicRig.clamp(diff, -turnRate * dt, turnRate * dt);
                 yaw = KinematicRig.wrap(yaw + step);
-                waddlePhase += dt * (moving ? 4.2 : 2.6) / q;
+                waddlePhase += dt * (moving ? 4.2 : 2.6) / cadenceScale();
                 wantRoll = Math.sin(waddlePhase) * Math.toRadians(13);
             }
             if (moving) {
-                double spd = (sprint ? 7.5 : 4.2) * q;
-                waddlePhase += dt * (sprint ? 5.5 : 3.4) / q;
+                double spd = (sprint ? 10.0 : 5.6) * speedScale();
+                waddlePhase += dt * (sprint ? 5.5 : 3.4) / cadenceScale();
                 wantRoll = Math.sin(waddlePhase) * Math.toRadians(sprint ? 18 : 13);
                 double pulse = 0.55 + 0.45 * Math.abs(Math.cos(waddlePhase));
                 v = spd * pulse * Math.max(0.2, Math.cos(diff));

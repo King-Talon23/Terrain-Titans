@@ -386,49 +386,13 @@ public final class KinematicRig {
             double original = goal.y;
             solvePose(wantSwivel, dt, face, false);
             if (foot.sole != null) {
-                double maxSoleY = Math.min(original + len * 0.42, upper.pos.y - 0.42 * len);
+                double maxSoleY = Math.min(original + 0.45, upper.pos.y - 0.42 * len);
                 double first = foot.sole.lift(foot.pos, foot.rot), lift = first;
-                for (int pass = 0; pass < 8 && lift > 0 && goal.y < maxSoleY; pass++) {
-                    double by = pass == 0 ? lift + 0.025 : Math.max(0.10, 1.3 * lift);
+                for (int pass = 0; pass < 4 && lift > 0.04 && goal.y < maxSoleY; pass++) {
+                    double by = pass == 0 ? Math.min(0.45, lift + 0.02) : Math.min(0.20, lift);
                     goal.y = Math.min(maxSoleY, goal.y + by);
                     solvePose(wantSwivel, 0, face, true);
                     lift = foot.sole.lift(foot.pos, foot.rot);
-                }
-                if (lift > 0.12 && !swinging) {
-                    double gx = goal.x, gz = goal.z, gy = goal.y;
-                    double bx = gx, bz = gz, by = gy, best = lift;
-                    double dx = upper.pos.x - gx, dz = upper.pos.z - gz;
-                    double dist = Math.hypot(dx, dz);
-                    if (dist > 0.01) {
-                        dx /= dist;
-                        dz /= dist;
-                    } else {
-                        dx = 1;
-                        dz = 0;
-                    }
-                    double initialSwivel = swivel;
-                    Vector3d initialBend = new Vector3d(bend);
-                    for (int i = 0; i < 8 && best > 0.001; i++) {
-                        double angle = (i % 4) * Math.PI / 2;
-                        double radius = len * (0.06 + 0.07 * (i / 4));
-                        double forward = radius * Math.cos(angle), side = radius * Math.sin(angle);
-                        goal.set(gx + forward * dx - side * dz, gy, gz + forward * dz + side * dx);
-                        swivel = initialSwivel;
-                        bend.set(initialBend);
-                        solvePose(wantSwivel, 0, face, true);
-                        double h = foot.sole.lift(foot.pos, foot.rot);
-                        if (h < best) {
-                            bx = goal.x;
-                            bz = goal.z;
-                            best = h;
-                        }
-                    }
-                    goal.set(bx, by, bz);
-                    swivel = initialSwivel;
-                    bend.set(initialBend);
-                    solvePose(wantSwivel, 0, face, true);
-                    goal.x = gx;
-                    goal.z = gz;
                 }
                 foot.sole.request(first);
                 goal.y = original;

@@ -1747,7 +1747,7 @@ public final class FlyingBody extends TitanBody {
             else seeks(dt);
             if (place != null) return;
         } else if (hasGoal && inMode > 95 && round != null && !Double.isNaN(goal.x)) super.halt();
-        double cruise = n("speed", 17) * q, want, high = level;
+        double cruise = n("speed", 17) * speedScale(), want, high = level;
         if (round != null) {
             double dx = pos.x - round.x,
                     dz = pos.z - round.z,
@@ -3592,6 +3592,7 @@ public final class FlyingBody extends TitanBody {
         super.halt();
         wish = null;
         threat = false;
+        if (mode == Mode.LEAP && m.with("flies", 0) > 0) to(Mode.AIR);
         if (mode == Mode.AIR) {
             round = null;
             place = null;
@@ -3635,13 +3636,13 @@ public final class FlyingBody extends TitanBody {
                                     c.x * Math.sin(yaw) + c.z * Math.cos(yaw),
                                     KinematicRig.ease((a.claws - 0.9) / 0.1)),
                     off = KinematicRig.wrap(Math.atan2(dx, dz) - yaw),
-                    most = (a.locked ? 0.1 : 0.6) / q;
+                    most = (a.locked ? 0.1 : left > 0.35 * q ? 1.8 : 0.7) / q;
             turn +=
-                    (KinematicRig.clamp(1.8 * off / q, -most, most)
+                    (KinematicRig.clamp(2.4 * off / q, -most, most)
                                             * KinematicRig.clamp(left / (0.5 * q), 0, 1)
                                     - turn)
-                            * (1 - Math.exp(-3 * dt / q));
-            double rem = dx * Math.sin(yaw) + dz * Math.cos(yaw) - ahead;
+                            * (1 - Math.exp(-4.5 * dt / q));
+            double rem = Math.hypot(dx, dz) - ahead;
             v =
                     KinematicRig.clamp(
                             v
@@ -3653,15 +3654,14 @@ public final class FlyingBody extends TitanBody {
             double
                     y =
                             a.strike.y
-                                    + 1.5
-                                    + 0.5 * s
+                                    - 3.8 * s
                                     + a.with("over", 0) * s
                                     - KinematicRig.lerp(
-                                            -0.8 * stand,
+                                            c.y * 0.55,
                                             c.y,
-                                            KinematicRig.ease((a.claws - 0.9) / 0.1)),
+                                            KinematicRig.ease((a.claws - 0.5) / 0.5)),
                     pull = 6 * (y - pos.y) / (left * left) - 4 * vy / left;
-            vy += KinematicRig.clamp(pull * KinematicRig.ease(a.t / 0.8), -55, 70) * dt;
+            vy += KinematicRig.clamp(pull * KinematicRig.ease(a.t / 0.25), -70, 70) * dt;
         } else {
             turn *= Math.exp(-2 * dt / q);
             double up =
@@ -3678,7 +3678,8 @@ public final class FlyingBody extends TitanBody {
         pos.x += Math.sin(yaw) * v * dt;
         pos.z += Math.cos(yaw) * v * dt;
         pos.y += vy * dt;
-        double least = floor + Math.max(0.5 * stand, pos.y - lowest() + 0.2 * s);
+        double groundClamp = Math.min(floor, a.strike.y);
+        double least = groundClamp + Math.max(12.5 * s, 0.92 * stand);
         if (pos.y < least) {
             pos.y = least;
             vy = Math.max(vy, 0);

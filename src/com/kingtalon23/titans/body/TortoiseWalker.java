@@ -730,7 +730,11 @@ public final class TortoiseWalker extends TitanBody {
             v *= Math.exp(-3 * dt);
             turn *= Math.exp(-3 * dt);
         }
-        if (!asleep() && !dying && recoilTimer > 0) v *= recoilDtFactor(dt);
+        if (!asleep() && !dying && recoilTimer > 0) {
+            double rf = recoilDtFactor(dt);
+            if (recoilTimer > 0.05 && v > 0) v = 0;
+            else v *= rf;
+        }
         boolean croc = g.kind == TitanSpecies.SEWERCROC;
         double hipH = hip * (croc ? 0.66 : 1.0);
         if (!phys.falling() && !phys.tipping) {
@@ -1034,6 +1038,7 @@ public final class TortoiseWalker extends TitanBody {
                 onFootLanded.accept(b, 1.0);
             }
             Vector3d target = b.swinging ? b.goal : b.at;
+            double ox = target.x, oy = target.y, oz = target.z;
             double maxFootY = hw.y - (b.swinging || lifted[i] ? 0.28 : 0.34) * b.len;
             if (target.y > maxFootY) target.y = maxFootY;
             double dist = target.distance(hw);
@@ -1045,6 +1050,7 @@ public final class TortoiseWalker extends TitanBody {
                     heldU[i].set(b.upper.local);
                     heldL[i].set(b.lower.local);
                 }
+                target.set(ox, oy, oz);
                 b.upper.local.set(heldU[i]).slerp(inU[i], drawnIn);
                 b.upper.follow();
                 b.lower.local.set(heldL[i]).slerp(inL[i], drawnIn);
@@ -1053,6 +1059,7 @@ public final class TortoiseWalker extends TitanBody {
             }
             held[i] = false;
             b.solve(root.rot, 0, dt);
+            target.set(ox, oy, oz);
         }
         if (time > nextLook) {
             nextLook = time + (2.5 + 4 * rng.nextDouble()) * q;

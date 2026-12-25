@@ -840,11 +840,8 @@ public final class MammothWalker extends TitanBody {
             for (Leg l : legs) sum += homeAt(l).y;
             ground0 = sum / legs.length;
         }
-        if (asleep()) pos.y = ground0 + high;
-        height.set(
-                asleep()
-                        ? KinematicRig.lerp(high, lieHigh, KinematicRig.ease(slept))
-                        : Math.max(lieHigh, pos.y - ground0));
+        pos.y = ground0 + high;
+        height.set(asleep() ? KinematicRig.lerp(high, lieHigh, KinematicRig.ease(slept)) : high);
         pitch.set(0);
         roll.set(0);
         level.set(ground0);
@@ -904,7 +901,7 @@ public final class MammothWalker extends TitanBody {
                 moving = true;
             if (moving)
                 want =
-                        (sprint && d > 50 * s ? run : walk)
+                        (sprint && d > 12 * s ? run : walk)
                                 * KinematicRig.clamp(Math.cos(err) * 1.3 - 0.3, 0.15, 1)
                                 * KinematicRig.clamp((d - stopAt) / (8 * s) + 0.25, 0, 1);
         } else if (hasLook) aim = Math.atan2(look.x - pos.x, look.z - pos.z);
@@ -926,7 +923,11 @@ public final class MammothWalker extends TitanBody {
             v = Math.max(0, v - 12 * dt);
         }
         v += KinematicRig.clamp(want - v, -acc * dt, acc * dt);
-        if (!dying && recoilTimer > 0) v *= recoilDtFactor(dt);
+        if (!dying && recoilTimer > 0) {
+            double rf = recoilDtFactor(dt);
+            if (recoilTimer > 0.05 && v > 0) v = 0;
+            else v *= rf;
+        }
         Vector3d a = ahead();
         double dx = a.x * v * dt, dz = a.z * v * dt;
         lastObstructed = false;
@@ -1177,7 +1178,7 @@ public final class MammothWalker extends TitanBody {
             if (Math.abs(level.x - (gf + gb) / 2) > 6 * s) level.set((gf + gb) / 2);
             level.to((gf + gb) / 2, 5 / q, dt);
             gm = level.x;
-            pos.y = Math.max(gm + high, phys.bellyFloorY);
+            pos.y = Math.max(gm + high, Math.min(phys.bellyFloorY, gm + high + 0.8 * s));
         }
         if (!asleep() && !dying && mode == Mode.STAND) {
             boolean wasAir = phys.airborne;
@@ -1189,7 +1190,7 @@ public final class MammothWalker extends TitanBody {
                             pos,
                             heading,
                             high,
-                            high * 0.75,
+                            high * 0.42,
                             6.5 * s,
                             9.0 * s,
                             larr,
@@ -1289,12 +1290,21 @@ public final class MammothWalker extends TitanBody {
                 onFootLanded.accept(b, 1.0);
                 if (a != null) a.landed(h);
             }
+            if (!b.swinging && !l.lifted && !phys.airborne) {
+                double liveG = top(b.at.x, b.at.z);
+                if (!Double.isNaN(liveG) && liveG < b.at.y - 0.04 && b.at.y - liveG <= 3.5 * s) {
+                    b.at.y = KinematicRig.lerp(b.at.y, liveG, 1 - Math.exp(-18 * dt));
+                }
+            }
             Vector3d target = b.swinging ? b.goal : b.at;
+            double ox = target.x, oy = target.y, oz = target.z;
             double maxFootY = hipW.y - (b.swinging ? 0.30 : l.lifted ? 0.34 : 0.45) * b.len;
             if (target.y > maxFootY) target.y = maxFootY;
             double dist = target.distance(hipW);
-            if (dist > 0.96 * b.len) target.sub(hipW).normalize(0.96 * b.len).add(hipW);
+            double maxReach = (b.swinging || l.lifted ? 0.96 : 0.995) * b.len;
+            if (dist > maxReach) target.sub(hipW).normalize(maxReach).add(hipW);
             b.solve(root.rot, l.side * -0.15, dt);
+            target.set(ox, oy, oz);
             if (low > 0.001) {
                 l.upper.local.slerp(l.sleepU, low);
                 l.upper.follow();

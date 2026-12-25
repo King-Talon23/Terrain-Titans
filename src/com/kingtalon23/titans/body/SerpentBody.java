@@ -1604,7 +1604,7 @@ public class SerpentBody extends TitanBody {
                 moving = true;
                 want =
                         Math.min(
-                                sprint && far > 25 * s ? 17 * q : 7.5 * q,
+                                sprint && far > 25 * s ? 17 * speedScale() : 7.5 * speedScale(),
                                 Math.sqrt(2 * 5 * Math.max(0.2, far - stopAt)));
             }
         } else moving = false;
@@ -1685,7 +1685,8 @@ public class SerpentBody extends TitanBody {
         if (hush > 0) want = 0;
         pace.to(
                 want,
-                (act != null && under == Under.NO ? 7 : held ? 5 : want > pace.x ? 1.5 : 2.2) / q,
+                (act != null && under == Under.NO ? 7 : held ? 5 : want > pace.x ? 1.5 : 2.2)
+                        * inertiaScale(),
                 dt);
         v = want == 0 && pace.x < 0.05 ? 0 : Math.max(0, pace.x);
         double go = v * dt;

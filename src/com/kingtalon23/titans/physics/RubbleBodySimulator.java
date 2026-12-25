@@ -949,6 +949,7 @@ public final class RubbleBodySimulator {
 
     boolean atRest() {
         for (Joint j : joints) if (!j.open) return false;
+        if (!Double.isNaN(surface) && time < 9.0) return false;
         if (time < 2.2) return false;
         if (far != null
                 && stands() > 40

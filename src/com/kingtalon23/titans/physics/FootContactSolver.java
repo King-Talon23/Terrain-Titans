@@ -37,27 +37,7 @@ public final class FootContactSolver {
         if (!posed) return;
         posed = false;
         double last = lift(part.pos, part.rot);
-        if (last > 0 && compress(last)) last = 0;
-        if (last > 0) {
-            original.set(part.rot);
-            boolean clear = false;
-            if (poses > 0 && Math.abs(original.dot(previous)) > 0.95) {
-                part.rot.set(previous);
-                clear = compress(lift(part.pos, part.rot));
-            }
-            for (int i = 0; !clear && i < 16; i++) {
-                double a = (i % 8) * Math.PI / 4;
-                part.rot
-                        .set(original)
-                        .rotateLocalX(Math.cos(a) * (i < 8 ? 0.26 : 0.55))
-                        .rotateLocalZ(Math.sin(a) * (i < 8 ? 0.26 : 0.55));
-                clear = compress(lift(part.pos, part.rot));
-            }
-            if (clear) {
-                last = 0;
-                redirected++;
-            } else part.rot.set(original);
-        }
+        if (last > 0.04 && compress(last)) last = 0;
         if (last == 0) previous.set(part.rot);
         poses++;
         if (first > 0) corrected++;
@@ -70,11 +50,11 @@ public final class FootContactSolver {
     private boolean compress(double h) {
         if (h <= 0) return true;
         saved.set(part.pos);
-        double limit = Math.min(1.5, part.offset.length() * 0.24);
-        for (int i = 0; i < 4 && part.pos.y + h + 0.01 - saved.y <= limit; i++) {
+        double limit = Math.min(0.35, part.offset.length() * 0.10);
+        for (int i = 0; i < 3 && part.pos.y + h + 0.01 - saved.y <= limit; i++) {
             part.pos.y += h + 0.01;
             h = lift(part.pos, part.rot);
-            if (h <= 0) {
+            if (h <= 0.04) {
                 compressed++;
                 return true;
             }

@@ -926,9 +926,9 @@ public final class KrakenBody extends TitanBody {
     }
 
     private void swims(double dt) {
-        double cruise = n("cruise", 3.5) * q,
-                fast = n("fast", 6.5) * q,
-                turn = n("turn", 0.35) / q,
+        double cruise = n("cruise", 3.5) * speedScale(),
+                fast = n("fast", 6.5) * speedScale(),
+                turn = n("turn", 0.35) * inertiaScale(),
                 want = 0,
                 aim = Double.NaN;
         cruise *= learn.speed();

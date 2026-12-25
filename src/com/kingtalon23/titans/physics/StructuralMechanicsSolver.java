@@ -13,7 +13,7 @@ public final class StructuralMechanicsSolver {
 
     public static final int MIN_TOPPLE_BLOCKS = 4;
 
-    public static final int MAX_TOPPLE_BLOCKS = 520;
+    public static final int MAX_TOPPLE_BLOCKS = 700;
 
     static final int FAIL_RESIST = 0, FAIL_OVERTURN = 1, FAIL_BREACH = 2, FAIL_SHATTER_TOPPLE = 3;
 
@@ -55,7 +55,7 @@ public final class StructuralMechanicsSolver {
                 thinOrHollow
                         ? props.shearStrength() * (0.24 + 0.08 * Math.min(2.5, effWall))
                         : props.shearStrength() * (0.34 + 0.14 * Math.min(4.0, effWall));
-        double peakForce = Math.max(lateralForce, verticalForce);
+        double peakForce = Math.hypot(lateralForce, verticalForce);
 
         if (isWideAnchored || totalBlocks > MAX_TOPPLE_BLOCKS) {
             if (peakForce < localShearNeeded) {
@@ -114,14 +114,44 @@ public final class StructuralMechanicsSolver {
 
     static boolean shouldCollapseCaveRoof(
             int crustThickness, int cavernDepthBelow, double footForce) {
-        return footForce >= 18.0
+        return footForce >= 10.0
                 && crustThickness >= 1
                 && crustThickness <= 2
                 && cavernDepthBelow >= 4;
     }
 
+    static int[] findDisplacementRim(
+            int x, int y, int z, double cx, double cz, double rad, BlockQuery q) {
+        double ox = (x + 0.5) - cx, oz = (z + 0.5) - cz;
+        double len = Math.hypot(ox, oz);
+        if (len < 1e-4) {
+            ox = 1.0;
+            oz = 0.0;
+        } else {
+            ox /= len;
+            oz /= len;
+        }
+        double px = -oz, pz = ox;
+        double[] dists = {rad + 0.85, rad + 1.65, rad + 2.45};
+        int[] lats = {0, 1, -1};
+        for (double d : dists) {
+            for (int lat : lats) {
+                int rx = (int) Math.floor(cx + ox * d + px * lat);
+                int rz = (int) Math.floor(cz + oz * d + pz * lat);
+                if (rx == x && rz == z) continue;
+                for (int ry = y + 2; ry >= y - 2; ry--) {
+                    if (q.kind(rx, ry, rz) == KIND_AIR && q.kind(rx, ry - 1, rz) != KIND_AIR) {
+                        return new int[] {rx, ry, rz};
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     static int probeThinCaveRoofThickness(int x, int topY, int z, BlockQuery q, double footForce) {
-        if (footForce < 18.0 || q.kind(x, topY, z) != KIND_GROUND) return 0;
+        int k0 = q.kind(x, topY, z);
+        if (footForce < 10.0 || (k0 != KIND_GROUND && k0 != KIND_STRUCTURE)) return 0;
         int crust = 1;
         int k1 = q.kind(x, topY - 1, z);
         if (k1 == KIND_GROUND || k1 == KIND_STRUCTURE) {

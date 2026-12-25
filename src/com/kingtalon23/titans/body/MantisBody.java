@@ -1132,7 +1132,11 @@ public final class MantisBody extends TitanBody {
             if (asleep()) sleeps(dt);
             else travels(dt);
             if (phys.airborne || phys.tipping || phys.stunned()) v *= Math.exp(-10 * dt);
-            if (!asleep() && !dying && recoilTimer > 0) v *= recoilDtFactor(dt);
+            if (!asleep() && !dying && recoilTimer > 0) {
+                double rf = recoilDtFactor(dt);
+                if (recoilTimer > 0.05 && v > 0) v = 0;
+                else v *= rf;
+            }
             double dx = Math.sin(heading) * v * dt, dz = Math.cos(heading) * v * dt;
             if (!phys.airborne && rock != null) {
                 GroundPhysics.WallResult mv =

@@ -1059,7 +1059,11 @@ public final class BearBody extends TitanBody {
                 v *= Math.exp(-3 * dt);
                 turn *= Math.exp(-3 * dt);
             }
-            if (!asleep() && !dying && recoilTimer > 0) v *= recoilDtFactor(dt);
+            if (!asleep() && !dying && recoilTimer > 0) {
+                double rf = recoilDtFactor(dt);
+                if (recoilTimer > 0.05 && v > 0) v = 0;
+                else v *= rf;
+            }
             boolean isSloth = shape.kind == TitanSpecies.SLOTH;
             double hipH =
                     (shape.kind == TitanSpecies.HEDGEHOG || shape.kind == TitanSpecies.PORCUPINE)
@@ -1090,7 +1094,18 @@ public final class BearBody extends TitanBody {
                 if (wr.blocked()) v *= 0.25;
                 heading = KinematicRig.wrap(heading + turn * (isSloth ? 0.35 : 1.0) * dt);
             }
-            if (!asleep() && !dying) drainKnockback(dt, pos);
+            if (!asleep() && !dying) {
+                double px0 = pos.x, pz0 = pos.z;
+                if (drainKnockback(dt, pos)) {
+                    double kdx = (pos.x - px0) * 0.85, kdz = (pos.z - pz0) * 0.85;
+                    for (int i = 0; i < 4; i++)
+                        if (leg[i] != null && leg[i].alive() && !leg[i].swinging) {
+                            leg[i].at.x += kdx;
+                            leg[i].at.z += kdz;
+                            leg[i].at.y = top(leg[i].at.x, leg[i].at.z);
+                        }
+                }
+            }
             floor = KinematicRig.lerp(floor, ground(), 1 - Math.exp(-6 * dt));
             boolean can = !lame && !asleep() && !dying && !phys.falling() && !phys.stunned();
             double
@@ -1588,13 +1603,22 @@ public final class BearBody extends TitanBody {
                 if (f.distance(hw) > 0.98 * b.len) f.sub(hw).normalize(0.98 * b.len).add(hw);
                 b.at.lerp(f, gWeight);
             }
+            if (!lifted[i] && !b.swinging && !air) {
+                double liveG = top(b.at.x, b.at.z);
+                if (!Double.isNaN(liveG) && liveG < b.at.y - 0.04 && b.at.y - liveG <= 3.5 * s) {
+                    b.at.y = KinematicRig.lerp(b.at.y, liveG, 1 - Math.exp(-18 * dt));
+                }
+            }
+            double ox = b.at.x, oy = b.at.y, oz = b.at.z;
             if (!lifted[i] || air) {
                 double maxFootY = hw.y - (air ? 0.34 : 0.45) * b.len;
                 if (b.at.y > maxFootY) b.at.y = maxFootY;
             }
             double dist = b.at.distance(hw);
-            if (dist > 0.96 * b.len) b.at.sub(hw).normalize(0.96 * b.len).add(hw);
+            double maxReach = (b.swinging || air ? 0.96 : 0.995) * b.len;
+            if (dist > maxReach) b.at.sub(hw).normalize(maxReach).add(hw);
             b.solve(root.rot, 0, dt);
+            b.at.set(ox, oy, oz);
         }
         if (time > nextLook) {
             nextLook = time + (2.5 + 4 * rng.nextDouble()) * q;

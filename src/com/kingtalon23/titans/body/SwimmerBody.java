@@ -684,7 +684,7 @@ public final class SwimmerBody extends TitanBody {
         if (!way(d)) return;
         double want = Math.atan2(aim.x - pos.x, aim.z - pos.z),
                 left0 = leftOf(d),
-                cruise = n("cruise", 7) * q;
+                cruise = n("cruise", 7) * speedScale();
         boolean fast = sprint && d - stopAt > 12 * s;
         if ((headingFor -= dt) <= 0) {
             headingFor = 0.2;
@@ -1082,7 +1082,10 @@ public final class SwimmerBody extends TitanBody {
                             KinematicRig.clamp(1.1 * off / q, -most, most)
                                     * (0.4 + 0.6 * Math.min(1, w / cruise));
             tr += (to - tr) * (1 - Math.exp(-1.9 * h / q));
-            double top = (fast ? n("fastest", 19) * q : cruise) * much * slows(Math.abs(off), d);
+            double top =
+                    (fast ? n("fastest", 19) * speedScale() : cruise)
+                            * much
+                            * slows(Math.abs(off), d);
             w += (top - w) * (1 - Math.exp(-(top > w ? 0.9 : much < 1 ? 1.3 : 0.34) * h / q));
             double m = yw + tr * h / 2;
             x += Math.sin(m) * w * h;

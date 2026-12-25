@@ -644,11 +644,24 @@ public final class GroundPhysics {
                     pos.z = nextZ;
                 }
                 pos.y += vy * dt;
-                double maxTip = Math.toRadians(72);
+                double fallenSoFar = Math.max(0, fallStartY - pos.y);
+                boolean inWater =
+                        rock != null
+                                && (rock.wet(
+                                                (int) Math.floor(pos.x),
+                                                (int) Math.floor(pos.y - hip),
+                                                (int) Math.floor(pos.z))
+                                        || rock.wet(
+                                                (int) Math.floor(pos.x),
+                                                (int) Math.floor(pos.y - hip - 2),
+                                                (int) Math.floor(pos.z)));
+                double maxTip =
+                        (fallenSoFar < 12.0 || inWater) ? Math.toRadians(10) : Math.toRadians(72);
                 tipPitch = KinematicRig.clamp(tipPitch + tipPitchVel * dt, -maxTip, maxTip);
                 tipRoll = KinematicRig.clamp(tipRoll + tipRollVel * dt, -maxTip, maxTip);
-                tipPitchVel *= Math.exp(-0.8 * dt);
-                tipRollVel *= Math.exp(-0.8 * dt);
+                double damp = (fallenSoFar < 12.0 || inWater) ? 5.0 : 0.8;
+                tipPitchVel *= Math.exp(-damp * dt);
+                tipRollVel *= Math.exp(-damp * dt);
 
                 BellySample landing =
                         sampleBelly(
@@ -662,13 +675,9 @@ public final class GroundPhysics {
                     vy = vx = vz = 0;
                     airborne = false;
                     lastImpactDrop = drop;
-                    if (drop <= 4.0) {
-                        tipPitch *= 0.2;
-                        tipRoll *= 0.2;
-                        tipPitchVel = tipRollVel = 0;
-                    }
-                    if (drop > 4.0) {
-                        recoveryT = KinematicRig.clamp(drop / 10.0, 0.8, 3.2);
+                    tipPitchVel = tipRollVel = 0;
+                    if (drop > 1.5) {
+                        recoveryT = KinematicRig.clamp(drop / 12.0, 0.45, 2.2);
                     }
                     return drop;
                 }
@@ -688,18 +697,43 @@ public final class GroundPhysics {
                 double sin = Math.sin(heading), cos = Math.cos(heading);
                 double localFwd = sup.dirX * sin + sup.dirZ * cos;
                 double localLeft = sup.dirX * cos - sup.dirZ * sin;
+                double aheadFloor =
+                        g.top(
+                                pos.x + sup.dirX * Math.max(halfWide, halfLong),
+                                pos.z + sup.dirZ * Math.max(halfWide, halfLong),
+                                pos.y);
+                boolean shallowOrWet =
+                        (rock != null
+                                        && (rock.wet(
+                                                        (int) Math.floor(pos.x),
+                                                        (int) Math.floor(pos.y - hip),
+                                                        (int) Math.floor(pos.z))
+                                                || rock.wet(
+                                                        (int) Math.floor(pos.x),
+                                                        (int) Math.floor(pos.y - hip - 2),
+                                                        (int) Math.floor(pos.z))
+                                                || rock.wet(
+                                                        (int)
+                                                                Math.floor(
+                                                                        pos.x
+                                                                                + sup.dirX
+                                                                                        * halfLong),
+                                                        (int) Math.floor(pos.y - hip - 2),
+                                                        (int)
+                                                                Math.floor(
+                                                                        pos.z
+                                                                                + sup.dirZ
+                                                                                        * halfLong))))
+                                || (!Double.isNaN(aheadFloor) && (pos.y - hip - aheadFloor) < 18.0);
+                double maxTipRad = shallowOrWet ? Math.toRadians(8) : Math.toRadians(65);
+                double torqueScale = shallowOrWet ? 0.02 : 0.14;
                 double torque =
-                        (GRAVITY * 0.14 * Math.min(sup.overhang, 12 * scale)) / Math.max(2.0, hip);
+                        (GRAVITY * torqueScale * Math.min(sup.overhang, 12 * scale))
+                                / Math.max(2.0, hip);
                 tipPitchVel += localFwd * torque * dt;
                 tipRollVel -= localLeft * torque * dt;
-                tipPitch =
-                        KinematicRig.clamp(
-                                tipPitch + tipPitchVel * dt,
-                                -Math.toRadians(65),
-                                Math.toRadians(65));
-                tipRoll =
-                        KinematicRig.clamp(
-                                tipRoll + tipRollVel * dt, -Math.toRadians(65), Math.toRadians(65));
+                tipPitch = KinematicRig.clamp(tipPitch + tipPitchVel * dt, -maxTipRad, maxTipRad);
+                tipRoll = KinematicRig.clamp(tipRoll + tipRollVel * dt, -maxTipRad, maxTipRad);
 
                 double slip =
                         Math.min(10.0, 2.8 * Math.hypot(tipPitch, tipRoll) * Math.sqrt(scale));
@@ -726,8 +760,13 @@ public final class GroundPhysics {
                 tipPitchVel *= Math.exp(-6 * dt);
                 tipRollVel *= Math.exp(-6 * dt);
             }
-            if (belly.hasGround) {
-                bellyFloorY = belly.maxY + bellyClear;
+            double footRefY =
+                    sup.groundedCount() > 0 && !Double.isNaN(sup.avgFootY())
+                            ? sup.avgFootY()
+                            : (pos.y - hip);
+            if (belly.hasGround && belly.maxY <= footRefY + Math.max(8.5, 8.5 * scale)) {
+                double maxLiftY = footRefY + hip + Math.max(4.5, 4.5 * scale);
+                bellyFloorY = Math.min(belly.maxY + bellyClear, maxLiftY);
                 if (pos.y < bellyFloorY) {
                     pos.y += (bellyFloorY - pos.y) * (1 - Math.exp(-14.0 * dt));
                 }

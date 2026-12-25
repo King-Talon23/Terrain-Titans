@@ -1034,7 +1034,11 @@ public final class ToadBody extends TitanBody {
                 v *= Math.exp(-3 * dt);
                 turn *= Math.exp(-3 * dt);
             }
-            if (!asleep() && !dying && recoilTimer > 0) v *= recoilDtFactor(dt);
+            if (!asleep() && !dying && recoilTimer > 0) {
+                double rf = recoilDtFactor(dt);
+                if (recoilTimer > 0.05 && v > 0) v = 0;
+                else v *= rf;
+            }
             if (!phys.falling() && !phys.tipping) {
                 double stepDx = Math.sin(heading) * v * dt, stepDz = Math.cos(heading) * v * dt;
                 GroundPhysics.WallResult wr =

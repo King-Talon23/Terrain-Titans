@@ -995,7 +995,11 @@ public final class BighornBody extends TitanBody {
                 v *= Math.exp(-3 * dt);
                 turn *= Math.exp(-3 * dt);
             }
-            if (!asleep() && !dying && recoilTimer > 0) v *= recoilDtFactor(dt);
+            if (!asleep() && !dying && recoilTimer > 0) {
+                double rf = recoilDtFactor(dt);
+                if (recoilTimer > 0.05 && v > 0) v = 0;
+                else v *= rf;
+            }
             if (!phys.falling() && !phys.tipping) {
                 double stepDx = Math.sin(heading) * v * dt, stepDz = Math.cos(heading) * v * dt;
                 GroundPhysics.WallResult wr =
@@ -1446,7 +1450,7 @@ public final class BighornBody extends TitanBody {
             }
             Vector3d target = b.swinging ? b.goal : new Vector3d(b.at);
             double maxFootY = hw.y - (front && air ? 0.36 : 0.42) * b.len;
-            double maxDist = (b.swinging || air || !front) ? 0.94 * b.len : 0.96 * b.len;
+            double maxDist = (b.swinging || air || !front) ? 0.96 * b.len : 0.995 * b.len;
             if (target.y > maxFootY) target.y = maxFootY;
             if (!smoothInit[i] || lain > 0.001) {
                 smoothFootY[i] = target.y;

@@ -10,6 +10,7 @@ import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection;
 import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.kingtalon23.titans.body.FlyingBody;
 import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.body.TitanBody;
 import com.kingtalon23.titans.combat.CombatMoveSelector;
@@ -765,7 +766,8 @@ public final class DebrisPhysicsManager {
         double bestScore = -1e18;
         for (DebrisPhysicsManager f : new ArrayList<>(all)) {
             if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty() || f.ticks < 75) continue;
-            if (f.r.afloat() || f.floatingWood()) continue;
+            if (f.r.afloat() || f.floatingWood() || (!Double.isNaN(f.r.surface) && f.ticks < 240))
+                continue;
             double speed = 0;
             boolean grounded = true;
             for (RubbleBodySimulator.Body b : f.bodies.values()) {
@@ -956,11 +958,12 @@ public final class DebrisPhysicsManager {
             if ("titan".equals(b.hitOther)
                     && b.mass >= 12.0
                     && b.hit >= 3.5
-                    && ticks > titanFlinchTick.getOrDefault(b, -99) + 15) {
+                    && b.v.length() >= 5.0
+                    && ticks > titanFlinchTick.getOrDefault(b, -99) + 45) {
                 titanFlinchTick.put(b, ticks);
                 staggerStruckTitan(b);
             }
-            boolean titanCrush = "titan".equals(b.hitOther) && b.hit >= 1.5;
+            boolean titanCrush = "titan".equals(b.hitOther) && b.hit >= 0.8;
             if (felled
                     && ticks > 2
                     && generation < 3
@@ -1087,14 +1090,22 @@ public final class DebrisPhysicsManager {
     }
 
     void staggerStruckTitan(RubbleBodySimulator.Body b) {
+        if (b.v.length() < 5.0) return;
         TitanPart hitPart = null;
         double bestDistSq = Double.POSITIVE_INFINITY;
         for (TitanPart tp : TitanEngine.parts) {
             if (tp.grid == null
                     || (tp.state != State.ATTACHED && tp.state != State.HOVER)
                     || tp.blocks.size() < 4) continue;
+            String pn = tp.name.toLowerCase();
+            if (pn.contains("foot")
+                    || pn.contains("toe")
+                    || pn.contains("claw")
+                    || pn.contains("ankle")
+                    || pn.contains("lower")) continue;
             TitanPart tr = TitanEngine.root(tp);
             if (tr.walker == null || tr.walker.asleep() || tr.dying != null) continue;
+            if (b.hitAt.y < tr.walker.groundY() + Math.max(3.5, 4.5 * tr.walker.scale)) continue;
             double reach = Math.max(4.0, Math.cbrt(tp.blocks.size()) * 1.35) + b.radius + 2.5;
             double d2 = tp.pos.distanceSquared(b.hitAt);
             if (d2 <= reach * reach && d2 < bestDistSq) {
@@ -1119,11 +1130,16 @@ public final class DebrisPhysicsManager {
                         -1.0,
                         1.0);
         double side = KinematicRig.clamp(localHit.x / Math.max(1.5, 4.0 * k.scale), -1.0, 1.0);
+        if (name.contains("clash_chip") || k instanceof FlyingBody) return;
+        if (b.mass < 160.0
+                || b.v.y > -4.0
+                || hitPart.name.contains("leg")
+                || hitPart.name.contains("foot")) return;
         double strength =
                 KinematicRig.clamp(
-                        (b.mass * b.hit) / (180.0 * Math.max(0.5, k.scale * k.scale)), 0.18, 0.75);
+                        (b.mass * b.hit) / (600.0 * Math.max(0.5, k.scale * k.scale)), 0.08, 0.20);
         k.reflex.hit(localWay, high, side, hitPart.name, strength);
-        k.applyRecoil(new Vector3d(pushDir.x, 0, pushDir.z), strength * 0.45);
+        k.applyRecoil(new Vector3d(pushDir.x, 0, pushDir.z), strength * 0.25);
         TitanEngine.log(
                 "DEBRIS STAGGER "
                         + name
@@ -1541,6 +1557,11 @@ public final class DebrisPhysicsManager {
     }
 
     boolean fracture(TitanPart p, RubbleBodySimulator.Body b) {
+        if (ticks < 18
+                || p.name.startsWith("brokenF")
+                || p.name.contains("clash_chip")
+                || p.name.contains("dtv2_crust")
+                || (p.name.startsWith("dtv2_") && p.blocks.size() < 75)) return false;
         if (DestructibleTerrain.countNearbyGrids(w, p.pos)
                 >= DestructibleTerrain.MAX_TOTAL_GRIDS - 1) return false;
         List<TitanPart.Cell> material = cells.get(b);
@@ -1607,13 +1628,20 @@ public final class DebrisPhysicsManager {
         if (other == 0 || bonds == 0 || (incident + fatigue) * bonds < resistance) return false;
         boolean hardBrittle = !wood && (incident + fatigue) >= localStrength * 1.35;
         List<List<TitanPart.Cell>> pieces = shatterPieces(left, right, strike, !wood, hardBrittle);
-        if (wood) {
+        {
             List<List<TitanPart.Cell>> cleaned = new ArrayList<>(pieces.size());
             for (List<TitanPart.Cell> pc : pieces) {
                 List<TitanPart.Cell> solidPiece = pruneSkinnyTwigs(pc);
                 if (solidPiece.size() >= 6) cleaned.add(solidPiece);
             }
             if (cleaned.size() >= 2) pieces = cleaned;
+            else return false;
+        }
+        if (p.name.contains("clash_chip")) return false;
+        int nearby = DestructibleTerrain.countNearbyGrids(w, b.hitAt);
+        if (nearby + pieces.size() - 1 >= DestructibleTerrain.MAX_TOTAL_GRIDS) {
+            if (nearby + 1 >= DestructibleTerrain.MAX_TOTAL_GRIDS) return false;
+            pieces = List.of(left, right);
         }
         if (!DebrisSnapshotManager.admitDebris(pieces.size())) {
             pieces = List.of(left, right);

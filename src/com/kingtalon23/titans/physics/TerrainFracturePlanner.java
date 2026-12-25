@@ -21,7 +21,7 @@ import java.util.Set;
 public final class TerrainFracturePlanner {
     public static final int MIN_HERO_ISLAND_BLOCKS = 12;
 
-    public static final int MAX_BFS_CELLS = 640;
+    public static final int MAX_BFS_CELLS = 760;
 
     static final int KIND_AIR = 0, KIND_SOFT = 1, KIND_GROUND = 2, KIND_STRUCTURE = 3;
     static final int MODE_BREACH_CHUNK = 0, MODE_GRAVITY_DROP = 1, MODE_PIVOT_TOPPLE = 2;
@@ -147,8 +147,8 @@ public final class TerrainFracturePlanner {
 
     static List<List<int[]>> voronoiSplit(
             List<int[]> island, Vector3d impactPoint, int targetChunks, long seed) {
-        if (island.size() < 48 || targetChunks <= 1) return List.of(island);
-        int k = Math.max(2, Math.min(4, targetChunks));
+        if (island.size() < 28 || targetChunks <= 1) return splitElongatedSlabs(List.of(island));
+        int k = Math.max(2, Math.min(6, targetChunks));
         java.util.Random rng = new java.util.Random(seed);
 
         List<int[]> seeds = new ArrayList<>(k);
@@ -259,7 +259,50 @@ public final class TerrainFracturePlanner {
             }
             bestHost.addAll(m);
         }
-        return major;
+        return splitElongatedSlabs(major);
+    }
+
+    static List<List<int[]>> splitElongatedSlabs(List<List<int[]>> chunks) {
+        List<List<int[]>> out = new ArrayList<>(chunks.size());
+        ArrayDeque<List<int[]>> q = new ArrayDeque<>(chunks);
+        while (!q.isEmpty()) {
+            List<int[]> c = q.poll();
+            if (c.size() < 24 || out.size() + q.size() >= 6) {
+                out.add(c);
+                continue;
+            }
+            int minX = Integer.MAX_VALUE, minY = minX, minZ = minX;
+            int maxX = Integer.MIN_VALUE, maxY = maxX, maxZ = maxX;
+            for (int[] v : c) {
+                if (v[0] < minX) minX = v[0];
+                if (v[1] < minY) minY = v[1];
+                if (v[2] < minZ) minZ = v[2];
+                if (v[0] > maxX) maxX = v[0];
+                if (v[1] > maxY) maxY = v[1];
+                if (v[2] > maxZ) maxZ = v[2];
+            }
+            int sx = maxX - minX + 1, sy = maxY - minY + 1, sz = maxZ - minZ + 1;
+            int hi = Math.max(sx, Math.max(sy, sz));
+            int lo = Math.max(1, Math.min(sx, Math.min(sy, sz)));
+            if (hi < 7 || (double) hi / lo < 2.8) {
+                out.add(c);
+                continue;
+            }
+            int axis = (hi == sx) ? 0 : (hi == sy) ? 1 : 2;
+            int mid = (axis == 0 ? (minX + maxX) : axis == 1 ? (minY + maxY) : (minZ + maxZ)) / 2;
+            List<int[]> a = new ArrayList<>(), b = new ArrayList<>();
+            for (int[] v : c) {
+                if (v[axis] <= mid) a.add(v);
+                else b.add(v);
+            }
+            if (a.size() >= MIN_HERO_ISLAND_BLOCKS && b.size() >= MIN_HERO_ISLAND_BLOCKS) {
+                q.add(a);
+                q.add(b);
+            } else {
+                out.add(c);
+            }
+        }
+        return out;
     }
 
     static int classifyIslandMode(int height, int spanX, int spanZ, int blocks) {

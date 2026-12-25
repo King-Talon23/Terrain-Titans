@@ -1028,8 +1028,8 @@ public final class CrawlerBody extends TitanBody {
         if (goes)
             want =
                     mode == Mode.LIE
-                            ? n < 2 ? 0 : (runs ? 2.8 : 0) * q
-                            : (sprint && n >= 8 ? 21 : creeps ? 5 : 12.5) * q * able;
+                            ? n < 2 ? 0 : (runs ? 2.8 : 0) * speedScale()
+                            : (sprint && n >= 8 ? 21 : creeps ? 5 : 12.5) * speedScale() * able;
         double turn = 0;
         if (dir != null) {
             turn = Math.atan2(new Vector3d(ahead).cross(dir).dot(up), ahead.dot(dir));
@@ -1056,16 +1056,16 @@ public final class CrawlerBody extends TitanBody {
             }
         }
         want *= lets();
-        pace.to(want, (want > pace.x ? 13 : 17) / q, dt);
+        pace.to(want, (want > pace.x ? 13 : 17) * inertiaScale(), dt);
         v = Math.max(0, pace.x);
         if (v < 0.05 && want == 0) v = 0;
-        double most = 2.1 / q * able;
+        double most = 2.1 * inertiaScale() * able;
         spinTo.to(
                 (mode == Mode.LIE ? act != null ? 0.7 : runs ? 0.4 : 0 : 1)
-                        * KinematicRig.clamp(turn * 6 / q, -most, most)
+                        * KinematicRig.clamp(turn * 6 * inertiaScale(), -most, most)
                         * (dir != null && !goes ? 0.35 : 1)
                         * lets(),
-                9 / q,
+                9 * inertiaScale(),
                 dt);
         spin = spinTo.x;
         if (dir != null) drive.set(dir);

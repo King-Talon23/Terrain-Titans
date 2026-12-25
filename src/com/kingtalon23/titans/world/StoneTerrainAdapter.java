@@ -9,6 +9,7 @@ import com.kingtalon23.titans.body.TitanBody;
 import com.kingtalon23.titans.core.SafeExecutor;
 import com.kingtalon23.titans.core.TitanEngine;
 import com.kingtalon23.titans.core.TitanPart;
+import com.kingtalon23.titans.physics.DestructibleTerrain;
 import com.kingtalon23.titans.physics.TerrainImpactHandler;
 import com.kingtalon23.titans.shape.TitanShape;
 
@@ -43,9 +44,22 @@ public final class StoneTerrainAdapter implements TitanBody.Rock {
 
     @Override
     public boolean obstacle(int x, int y, int z) {
+        if (DestructibleTerrain.isPending(w, x, y, z)) return false;
         int state = at(x, y, z);
+        if (state == 1
+                && owner != null
+                && owner.walker != null
+                && owner.walker.heavyCrusher()
+                && in != null) {
+            String nm = TitanEngine.blockName(in.get(x, y, z));
+            if ((nm.startsWith("Rock_Ice") || nm.startsWith("Ice_"))
+                    && (wet(x, y - 1, z) || wet(x, y - 2, z))) {
+                return false;
+            }
+        }
         return state == 1
                 || state == 0
+                        && in != null
                         && TerrainImpactHandler.sort(in.get(x, y, z)) == TerrainImpactHandler.WOOD;
     }
 
@@ -86,6 +100,7 @@ public final class StoneTerrainAdapter implements TitanBody.Rock {
 
     @Override
     public int at(int x, int y, int z) {
+        if (DestructibleTerrain.isPending(w, x, y, z)) return 0;
         if (tick != TitanEngine.ticks) {
             tick = TitanEngine.ticks;
             known.clear();

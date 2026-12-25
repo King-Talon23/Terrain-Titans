@@ -901,9 +901,12 @@ public class BipedalWalker extends TitanBody {
         if (drainKnockback(dt, c)) {
             double sdx = c.x - kbX, sdz = c.z - kbZ;
             for (Limb l : supports)
-                if (l.alive() && !l.swinging) {
-                    l.at.x += sdx * 0.65;
-                    l.at.z += sdz * 0.65;
+                if (l.alive()) {
+                    if (l.swinging) l.capture();
+                    l.at.x += sdx;
+                    l.at.z += sdz;
+                    double gy = world.top(l.at.x, l.at.z, ground.x);
+                    if (!Double.isNaN(gy)) l.at.y = gy;
                 }
         }
         if (pendingStomp2 && action == null && act == 0) {
@@ -916,6 +919,19 @@ public class BipedalWalker extends TitanBody {
             for (Limb l : legs) if (l.alive() && l.swinging) l.capture();
         }
         if (act == 0) step(dt, world);
+        if (mode == Mode.STAND && !phys.airborne && !phys.tipping) {
+            for (Limb l : supports) {
+                if (l.alive() && !l.swinging && l.contact && !l.loose && !l.busy) {
+                    double liveG = world.top(l.at.x, l.at.z, l.at.y);
+                    if (!Double.isNaN(liveG)
+                            && liveG < l.at.y - 0.04
+                            && l.at.y - liveG <= 3.5 * scale) {
+                        l.at.y = KinematicRig.lerp(l.at.y, liveG, 1 - Math.exp(-18 * dt));
+                        l.groundRef = l.at.y;
+                    }
+                }
+            }
+        }
         body(dt, world);
         hands.tick(dt, world);
         limbs(dt, world);
@@ -1375,7 +1391,11 @@ public class BipedalWalker extends TitanBody {
         if (phys.airborne || phys.tipping || phys.stunned()) {
             v.x *= Math.exp(-8 * dt);
         }
-        if (recoilTimer > 0) v.x *= recoilDtFactor(dt);
+        if (recoilTimer > 0) {
+            double rf = recoilDtFactor(dt);
+            if (recoilTimer > 0.05 && v.x > 0) v.x = 0;
+            else v.x *= rf;
+        }
         double dx = Math.sin(yaw) * v.x * k * dt;
         double dz = Math.cos(yaw) * v.x * k * dt;
         if (!phys.airborne && rock != null) {
@@ -1840,8 +1860,17 @@ public class BipedalWalker extends TitanBody {
                 return;
             }
         }
+        if (run > 0.25) {
+            stuck = Math.min(stuck, 4);
+            round = 0;
+            roundSteps = 0;
+            unchecked = true;
+            wait = 0.15 * stepPace();
+            return;
+        }
         double straight = Math.atan2(goal.x - c.x, goal.z - c.z), best = 1e9, pick = 0;
-        for (int i = 1; i <= 4; i++)
+        int maxRings = run > 0.25 ? 1 : 2;
+        for (int i = 1; i <= maxRings; i++)
             for (int s = -1; s <= 1; s += 2) {
                 double a = s * Math.toRadians(35 * i), bad = 0;
                 for (int d = 1; d <= 6; d++)
@@ -1859,7 +1888,10 @@ public class BipedalWalker extends TitanBody {
                                         ? Math.max(knee(), climbs() * scale)
                                         : climbs() * scale;
                         double maxDown =
-                                Math.max(maxUp, (mode == Mode.CRAWL ? 0.85 : 0.72) * legLen);
+                                Math.max(
+                                        maxUp,
+                                        (mode == Mode.CRAWL ? 0.85 : (run > 0.25 ? 1.15 : 0.72))
+                                                * legLen);
                         if (Double.isNaN(g) || g - ground.x > maxUp || ground.x - g > maxDown)
                             bad += 2.0 / d;
                     }
@@ -2824,16 +2856,22 @@ public class BipedalWalker extends TitanBody {
                             yaw,
                             0.3 * legLen,
                             0.3 * legLen);
+            double centerUnder = world.top(c.x, c.z, probeFloor + 4 * scale);
+            boolean overHole =
+                    Double.isNaN(centerUnder)
+                            || centerUnder < floor - 2.2 * scale
+                            || belly.avgY() < floor - 2.5 * scale;
             boolean overCliff =
                     phys.airborne
                             || phys.tipping
                             || !belly.hasGround()
-                            || belly.maxY() < floor - 3.8 * scale;
+                            || belly.maxY() < floor - 3.5 * scale
+                            || overHole;
             if (overCliff) {
                 boolean wasAir = phys.airborne;
                 Limb[] larr = new Limb[Math.min(4, supports.size())];
                 for (int i = 0; i < larr.length; i++) larr[i] = supports.get(i);
-                Vector3d hipPos = new Vector3d(c.x, probeFloor + restHeight, c.z);
+                Vector3d hipPos = new Vector3d(c.x, height.x, c.z);
                 double dropF =
                         phys.step(
                                 dt,
@@ -2870,11 +2908,10 @@ public class BipedalWalker extends TitanBody {
                         stepping = landing = null;
                         first = true;
                     }
-                    root.rot.rotateX(phys.tipPitch).rotateZ(phys.tipRoll);
                 } else if (wasAir) {
                     floor = hipPos.y - restHeight * 0.72;
-                    ground.set(floor);
-                    height.set(hipPos.y);
+                    ground.to(floor, 10 / T, dt);
+                    height.to(hipPos.y, 12 / T, dt);
                     for (Limb l : supports) {
                         l.capture();
                         l.groundRef = RECHECK;
@@ -2889,6 +2926,9 @@ public class BipedalWalker extends TitanBody {
                     double minFloor = belly.maxY() - restHeight * 0.28;
                     if (minFloor > floor) floor = minFloor;
                 }
+            }
+            if (Math.abs(phys.tipPitch) > 1e-4 || Math.abs(phys.tipRoll) > 1e-4) {
+                root.rot.rotateX(phys.tipPitch).rotateZ(phys.tipRoll);
             }
         }
         ground.to(floor, 5 / T, dt);
@@ -3008,7 +3048,7 @@ public class BipedalWalker extends TitanBody {
         Vector3d hip =
                 l.upper.parent.rot.transform(new Vector3d(l.upper.offset)).add(l.upper.parent.pos);
         boolean leg = l.end != null && mode != Mode.CRAWL;
-        double maxR = 0.96 * l.len;
+        double maxR = (l.swinging ? 0.96 : 0.995) * l.len;
         if (l.swinging) {
             double ox = l.goal.x, oy = l.goal.y, oz = l.goal.z;
             if (leg) {
@@ -3167,17 +3207,28 @@ public class BipedalWalker extends TitanBody {
                 if (l.lower.alive()) l.lower.free((-24 * k) * deg, 0, 0, 3.2 / T, dt);
                 continue;
             }
+            boolean wading =
+                    phys.airborne
+                            || (rock != null
+                                    && rock.wet(
+                                            (int) Math.floor(c.x),
+                                            (int) Math.floor(ground.x + 2.0 * scale),
+                                            (int) Math.floor(c.z)));
+            double wadePitch = wading ? -14.0 : 0.0;
+            double wadeOut = wading ? 16.0 : 0.0;
+            double wadeElbow = wading ? -26.0 : 0.0;
             l.upper.free(
-                    (swing + idle + hang - 75 * learn.phantom(l)) * deg
+                    (swing + idle + hang + wadePitch - 75 * learn.phantom(l)) * deg
                             + reflex.arm(l == armL ? 0 : 1),
                     0,
-                    s * (learn.armsOut() + 2.5 + 0.8 * Math.sin(clock / 8.3)) * deg,
+                    s * (learn.armsOut() + 2.5 + wadeOut + 0.8 * Math.sin(clock / 8.3)) * deg,
                     1.8 * om,
                     dt);
             double up = l.upper.pitch.x / deg,
                     ahead = KinematicRig.ease((6 - up) / (6 + Math.max(1, armForward))),
                     bend =
                             -(4 * fast + 2)
+                                    + wadeElbow
                                     - KinematicRig.lerp(
                                             elbowFold * fast * ahead,
                                             sprintElbow - 10 + 10 * ahead,

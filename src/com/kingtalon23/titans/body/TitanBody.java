@@ -56,7 +56,7 @@ public abstract class TitanBody {
     public double brisk = 1;
     public double waited;
     public double low, leanIn;
-    double recoilTimer, recoilScale = 1.0;
+    public double recoilTimer, recoilScale = 1.0;
     final Vector3d knockVel = new Vector3d();
     final Vector3d knockPush = new Vector3d();
     public final ImpactReflexController reflex;
@@ -71,7 +71,7 @@ public abstract class TitanBody {
             knockVel.x += deltaVel.x;
             knockVel.z += deltaVel.z;
         }
-        double maxV = 18.0;
+        double maxV = 32.0;
         double h2 = knockVel.x * knockVel.x + knockVel.z * knockVel.z;
         if (h2 > maxV * maxV) {
             double s = maxV / Math.sqrt(h2);
@@ -80,7 +80,7 @@ public abstract class TitanBody {
         }
         if (stagger > 0.01) {
             recoilTimer = Math.max(recoilTimer, stagger);
-            recoilScale = Math.min(recoilScale, 0.35);
+            recoilScale = Math.min(recoilScale, 0.15);
         }
     }
 
@@ -95,7 +95,7 @@ public abstract class TitanBody {
         if (knockVel.lengthSquared() > 1e-4) {
             pos.x += knockVel.x * dt;
             pos.z += knockVel.z * dt;
-            double damp = Math.exp(-5.5 * dt);
+            double damp = Math.exp(-1.15 * dt);
             knockVel.mul(damp);
             if (knockVel.lengthSquared() < 1e-4) knockVel.zero();
             moved = true;

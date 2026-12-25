@@ -970,10 +970,10 @@ public final class WhaleBody extends TitanBody {
 
     private void swim(double dt, boolean lives) {
         double d = Math.hypot(goal.x - pos.x, goal.z - pos.z),
-                cruise = n("cruise", 2.2) * q,
+                cruise = n("cruise", 2.2) * speedScale(),
                 want = 0,
                 off = 0,
-                most = deg(n(sprint ? "turnFast" : "turn", 1.2)) / q;
+                most = deg(n(sprint ? "turnFast" : "turn", 1.2)) * inertiaScale();
         if (moving && breach < 0) {
             if (!steers(d)) {
                 log.accept(String.format("is as near as it gets, %.0f blocks off", d));
