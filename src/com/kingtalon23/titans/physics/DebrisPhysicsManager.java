@@ -16,6 +16,7 @@ import com.kingtalon23.titans.body.TitanBody;
 import com.kingtalon23.titans.combat.CombatMoveSelector;
 import com.kingtalon23.titans.combat.ThrownBoulder;
 import com.kingtalon23.titans.combat.TitanCombatController;
+import com.kingtalon23.titans.core.ChunkGridBudget;
 import com.kingtalon23.titans.core.SafeExecutor;
 import com.kingtalon23.titans.core.TitanEngine;
 import com.kingtalon23.titans.core.TitanLootTable;
@@ -224,6 +225,10 @@ public final class DebrisPhysicsManager {
 
     boolean felled() {
         return felled;
+    }
+
+    public boolean isSettling() {
+        return settling;
     }
 
     @Nullable TitanPart attachmentSource;
@@ -664,7 +669,6 @@ public final class DebrisPhysicsManager {
                         && f.death == null
                         && f.r.joints.isEmpty()
                         && f.attachmentSource == null
-                        && !f.r.wet()
                         && !f.r.bodies.isEmpty()) {
                     boolean ready = true;
                     for (TitanPart p : f.bodies.keySet())
@@ -678,23 +682,27 @@ public final class DebrisPhysicsManager {
                     }
                 }
             }
-            if (!joltFalls.isEmpty()) {
+            List<BlockEntityPool.Shard> shards = BlockEntityPool.activeFor(w);
+            if (!joltFalls.isEmpty() || !shards.isEmpty()) {
                 List<TitanPart> kinParts = new ArrayList<>();
                 for (TitanPart tp : TitanEngine.parts) {
                     if (tp.grid == null
                             || (tp.state != State.ATTACHED && tp.state != State.HOVER)
-                            || tp.blocks.size() < 4) continue;
+                            || tp.blocks.isEmpty()) continue;
                     TitanPart tr = TitanEngine.root(tp);
                     if (tr.walker == null
                             || tr.walker.asleep()
                             || (tr.walker.shape != null
                                     && tr.walker.shape.kind == TitanSpecies.SLOTH)) continue;
+                    if (tr.walker instanceof FlyingBody && (tr.pos.y - tr.previousPos.y) > 0.02)
+                        continue;
                     kinParts.add(tp);
                 }
                 final long[] cachedKey = {Long.MIN_VALUE};
                 final BlockSection[] cachedSec = {null};
                 RubbleBodySimulator.Solid worldSolid =
                         (x, y, z) -> {
+                            if (DestructibleTerrain.isPending(w, x, y, z)) return false;
                             long k = TitanShape.key(x >> 5, y >> 5, z >> 5);
                             if (k != cachedKey[0]) {
                                 cachedKey[0] = k;
@@ -714,7 +722,7 @@ public final class DebrisPhysicsManager {
                                             : cachedSec[0].get(x, y, z);
                             return id == Integer.MIN_VALUE || stops(id);
                         };
-                JoltPhysicsWorld.forWorld(w).stepWorld(joltFalls, worldSolid, kinParts);
+                JoltPhysicsWorld.forWorld(w).stepWorld(joltFalls, shards, worldSolid, kinParts);
             }
         } else {
             List<DebrisPhysicsManager> debris = new ArrayList<>();
@@ -747,6 +755,7 @@ public final class DebrisPhysicsManager {
         int bestBlocks = maxBlocks;
         for (DebrisPhysicsManager f : new ArrayList<>(all)) {
             if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty()) continue;
+            if (f.r.afloat() || f.floatingWood() || !Double.isNaN(f.r.surface)) continue;
             int n = 0;
             for (RubbleBodySimulator.Body b : f.bodies.values()) n += b.n;
             if (n < bestBlocks) {
@@ -765,14 +774,26 @@ public final class DebrisPhysicsManager {
         DebrisPhysicsManager best = null;
         double bestScore = -1e18;
         for (DebrisPhysicsManager f : new ArrayList<>(all)) {
-            if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty() || f.ticks < 75) continue;
-            if (f.r.afloat() || f.floatingWood() || (!Double.isNaN(f.r.surface) && f.ticks < 240))
+            if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty() || f.nearActiveTitan())
                 continue;
+            int nearby =
+                    !f.r.bodies.isEmpty()
+                            ? DestructibleTerrain.countNearbyGrids(w, f.r.bodies.get(0).x)
+                            : 0;
+            int minAgeTicks = nearby >= DestructibleTerrain.MAX_TOTAL_GRIDS - 1 ? 75 : 600;
+            if (f.ticks < minAgeTicks) continue;
+            if (f.r.afloat()
+                    || f.floatingWood()
+                    || (f.name != null
+                            && f.name.startsWith("dtv2_crust_")
+                            && !Double.isNaN(f.r.surface))
+                    || (!Double.isNaN(f.r.surface) && f.ticks < 240)) continue;
             double speed = 0;
             boolean grounded = true;
             for (RubbleBodySimulator.Body b : f.bodies.values()) {
                 speed = Math.max(speed, b.v.length());
-                grounded &= b.touching;
+                Vector3d up = b.q.transform(new Vector3d(0, 1, 0));
+                grounded &= b.touching && Math.abs(up.y) > 0.94;
             }
             if (!grounded || speed > 0.8) continue;
             double score = f.ticks - speed * 12.0;
@@ -786,6 +807,37 @@ public final class DebrisPhysicsManager {
         DebrisPhysicsManager victim = best;
         SafeExecutor.on(w, victim::settle);
         return true;
+    }
+
+    static boolean evictOldestFloe(World w, @Nullable Vector3d near) {
+        DebrisPhysicsManager best = null;
+        double bestScore = -1e18;
+        for (DebrisPhysicsManager f : new ArrayList<>(all)) {
+            if (f.w != w
+                    || !f.felled
+                    || f.settling
+                    || f.bodies.isEmpty()
+                    || !f.name.startsWith("dtv2_crust_")
+                    || f.ticks < 75) continue;
+            double dist = 0;
+            if (near != null && !f.r.bodies.isEmpty()) dist = f.r.bodies.get(0).x.distance(near);
+            double score = f.ticks * 1.5 + dist;
+            if (score > bestScore) {
+                bestScore = score;
+                best = f;
+            }
+        }
+        if (best == null) return false;
+        best.settling = true;
+        DebrisPhysicsManager victim = best;
+        SafeExecutor.on(w, () -> victim.takeAway("ice floe pool rotation"));
+        return true;
+    }
+
+    public static void clear() {
+        all.clear();
+        crumbles.clear();
+        JoltPhysicsWorld.clearAll();
     }
 
     long at = Long.MIN_VALUE;
@@ -870,7 +922,7 @@ public final class DebrisPhysicsManager {
                 for (TitanPart tp : TitanEngine.parts) {
                     if (tp.grid == null
                             || (tp.state != State.ATTACHED && tp.state != State.HOVER)
-                            || tp.blocks.size() < 15) continue;
+                            || tp.blocks.isEmpty()) continue;
                     TitanPart tr = TitanEngine.root(tp);
                     if (tr.walker == null
                             || tr.walker.asleep()
@@ -1080,13 +1132,59 @@ public final class DebrisPhysicsManager {
             r.limit = Math.max(r.limit, r.time + 1);
             return;
         }
+        boolean buoyantIceFloe =
+                name != null && name.startsWith("dtv2_crust_") && !Double.isNaN(r.surface);
+        boolean flatEnoughToBake = true;
+        if (!r.bodies.isEmpty()) {
+            Vector3d up = r.bodies.get(0).q.transform(new Vector3d(0, 1, 0));
+            flatEnoughToBake = Math.abs(up.y) > 0.94;
+        }
+        ChunkGridBudget.Snapshot gb = ChunkGridBudget.snapshot(w);
+        boolean holdSmooth3dPose =
+                felled
+                        && death == null
+                        && ticks < 600
+                        && !r.bodies.isEmpty()
+                        && (!flatEnoughToBake || ticks < 150)
+                        && (gb.activeDebris() < 4
+                                || gb.total() < ChunkGridBudget.SAFE_TOTAL_CAP - 1);
         if (whole == null
+                && !buoyantIceFloe
+                && !holdSmooth3dPose
                 && !r.afloat()
                 && !floatingWood()
+                && !nearActiveTitan()
                 && ((death == null || death.done()) && r.atRest() || r.tooLong())) {
             settling = true;
             SafeExecutor.on(w, this::settle);
         }
+    }
+
+    boolean nearActiveTitan() {
+        if (death != null || ticks > 540) return false;
+        for (TitanPart tp : TitanEngine.parts) {
+            if (tp.grid == null
+                    || (tp.state != State.ATTACHED && tp.state != State.HOVER)
+                    || tp.blocks.size() < 6) continue;
+            TitanPart tr = TitanEngine.root(tp);
+            if (tr.walker == null || tr.walker.asleep() || tr.dying != null) continue;
+            boolean activeGoal = tr.walker.hasGoal || tr.walker.moving;
+            if (!activeGoal
+                    && tr.walker.speed() < 0.25
+                    && tp.pos.distanceSquared(tp.previousPos) < 1e-4) continue;
+            double kRad = Math.max(2.5, Math.cbrt(tp.blocks.size()) * 1.15);
+            double straddleR = activeGoal ? 25.0 * Math.max(0.75, tr.walker.scale) : 0.0;
+            for (RubbleBodySimulator.Body b : r.bodies) {
+                double reach = b.radius + kRad + 3.5;
+                if (b.x.distanceSquared(tp.pos) <= reach * reach) return true;
+                if (activeGoal) {
+                    double dx = b.x.x - tr.pos.x, dz = b.x.z - tr.pos.z;
+                    if (dx * dx + dz * dz <= (straddleR + b.radius) * (straddleR + b.radius))
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     void staggerStruckTitan(RubbleBodySimulator.Body b) {
@@ -1105,6 +1203,8 @@ public final class DebrisPhysicsManager {
                     || pn.contains("lower")) continue;
             TitanPart tr = TitanEngine.root(tp);
             if (tr.walker == null || tr.walker.asleep() || tr.dying != null) continue;
+            String trBase = tr.name.substring(0, Math.max(0, tr.name.lastIndexOf('.')));
+            if (name != null && !trBase.isEmpty() && name.endsWith("_" + trBase)) continue;
             if (b.hitAt.y < tr.walker.groundY() + Math.max(3.5, 4.5 * tr.walker.scale)) continue;
             double reach = Math.max(4.0, Math.cbrt(tp.blocks.size()) * 1.35) + b.radius + 2.5;
             double d2 = tp.pos.distanceSquared(b.hitAt);
@@ -1131,10 +1231,15 @@ public final class DebrisPhysicsManager {
                         1.0);
         double side = KinematicRig.clamp(localHit.x / Math.max(1.5, 4.0 * k.scale), -1.0, 1.0);
         if (name.contains("clash_chip") || k instanceof FlyingBody) return;
+        String hitRootBase = hitRoot.name.substring(0, Math.max(0, hitRoot.name.indexOf('.')));
         if (b.mass < 160.0
                 || b.v.y > -4.0
                 || hitPart.name.contains("leg")
-                || hitPart.name.contains("foot")) return;
+                || hitPart.name.contains("foot")
+                || hitPart.name.contains("trunk")
+                || hitPart.name.contains("tusk")
+                || hitPart.name.contains("tail")
+                || (!hitRootBase.isEmpty() && name.endsWith("_" + hitRootBase))) return;
         double strength =
                 KinematicRig.clamp(
                         (b.mass * b.hit) / (600.0 * Math.max(0.5, k.scale * k.scale)), 0.08, 0.20);
@@ -1157,7 +1262,7 @@ public final class DebrisPhysicsManager {
 
     boolean floatingWood() {
         for (RubbleBodySimulator.Body b : r.bodies) {
-            if (b.submerged > 0 && b.mass / Math.max(1.0, b.n) < 1.35) {
+            if (b.submerged > 0 && b.mass / Math.max(1.0, b.n) < 1.55) {
                 if (!b.touching) return true;
                 int bx = (int) Math.floor(b.x.x);
                 int by = (int) Math.floor(b.x.y - Math.max(0.5, b.width * 0.5) - 1.0);
@@ -1182,7 +1287,7 @@ public final class DebrisPhysicsManager {
         if (ticks % 9 != 0 || r.bodies.isEmpty() || r.time > r.limit) return;
         RubbleBodySimulator.Body b = r.bodies.get(TitanEngine.rng.nextInt(r.bodies.size()));
         Vector3d a = new Vector3d(b.x);
-        if (!b.touching && a.y < r.surface)
+        if (!b.touching && a.y < r.surface - 1.5 && b.v.y < -0.5)
             SafeExecutor.on(w, () -> SleepingTitanManager.sea(w, "bubbles", a, q, a.y));
     }
 
@@ -1557,13 +1662,83 @@ public final class DebrisPhysicsManager {
     }
 
     boolean fracture(TitanPart p, RubbleBodySimulator.Body b) {
+        if (ticks < 10 || p.name.contains("clash_chip") || p.name.contains("dtv2_crust"))
+            return false;
+        boolean byTitan = "titan".equals(b.hitOther);
+        boolean groundedUnderfoot =
+                byTitan
+                        && p.blocks.size() <= 36
+                        && (b.touching || b.hit >= 2.2)
+                        && b.v.length() < 4.0
+                        && ticks >= 18;
+        boolean hardLateSlam = !byTitan && ticks >= 24 && p.blocks.size() <= 32 && b.hit >= 7.5;
+        if (groundedUnderfoot || hardLateSlam) {
+            List<TitanPart.Cell> mat = cells.get(b);
+            if (mat == null || mat.isEmpty()) return false;
+            settling = true;
+            Store<EntityStore> es = w.getEntityStore().getStore();
+            SafeExecutor.on(
+                    w,
+                    () -> {
+                        int maxShards = Math.min(32, mat.size());
+                        int stride = Math.max(1, mat.size() / maxShards);
+                        int spawned = 0;
+                        Vector3d tmp = new Vector3d();
+                        for (int i = 0; i < mat.size() && spawned < maxShards; i += stride) {
+                            TitanPart.Cell c = mat.get(i);
+                            String key = TitanEngine.blockName(c.id());
+                            if (key == null || key.isEmpty()) continue;
+                            tmp.set(
+                                    c.x() + 0.5 - p.pivot.x,
+                                    c.y() + 0.5 - p.pivot.y,
+                                    c.z() + 0.5 - p.pivot.z);
+                            p.rot.transform(tmp).add(p.pos);
+                            Vector3d outV = new Vector3d(tmp).sub(b.hitAt != null ? b.hitAt : b.x);
+                            outV.y = 0;
+                            if (outV.lengthSquared() > 1e-4)
+                                outV.normalize().mul(3.4 + TitanEngine.rng.nextDouble() * 3.8);
+                            outV.add(
+                                    b.v.x * 0.45,
+                                    Math.max(1.2, Math.abs(b.v.y) * 0.30 + 1.6),
+                                    b.v.z * 0.45);
+                            Vector3d spin =
+                                    new Vector3d(
+                                            (TitanEngine.rng.nextDouble() - 0.5) * 7.0,
+                                            (TitanEngine.rng.nextDouble() - 0.5) * 7.0,
+                                            (TitanEngine.rng.nextDouble() - 0.5) * 7.0);
+                            boolean fullStone = spawned < 12;
+                            float sc =
+                                    fullStone
+                                            ? 1.0f
+                                            : (0.60f + TitanEngine.rng.nextFloat() * 0.25f);
+                            BlockEntityPool.spawn(
+                                    w,
+                                    es,
+                                    key,
+                                    c.id(),
+                                    tmp,
+                                    new Quaterniond(p.rot),
+                                    outV,
+                                    spin,
+                                    sc,
+                                    fullStone);
+                            spawned++;
+                        }
+                        SleepingTitanManager.dust(
+                                es, "tear", p.pos, 0.85, TitanEngine.blockName(mat.get(0).id()));
+                        p.state = State.SETTLED;
+                        p.settledInfo = "shattered into Tier-2 rubble";
+                        TitanEngine.removePart(p);
+                        bodies.remove(p);
+                        all.remove(this);
+                        meter.close();
+                    });
+            return true;
+        }
         if (ticks < 18
                 || p.name.startsWith("brokenF")
-                || p.name.contains("clash_chip")
-                || p.name.contains("dtv2_crust")
                 || (p.name.startsWith("dtv2_") && p.blocks.size() < 75)) return false;
-        if (DestructibleTerrain.countNearbyGrids(w, p.pos)
-                >= DestructibleTerrain.MAX_TOTAL_GRIDS - 1) return false;
+        if (!ChunkGridBudget.canStartFractureSplit(w)) return false;
         List<TitanPart.Cell> material = cells.get(b);
         Vector3d strike = b.q.transformInverse(new Vector3d(b.hitAt).sub(b.x)).add(b.com);
         double energy = 0, weight = 0, woodWeight = 0;
@@ -1580,7 +1755,6 @@ public final class DebrisPhysicsManager {
                         (int) Math.floor(strike.x),
                         (int) Math.floor(strike.y),
                         (int) Math.floor(strike.z));
-        boolean byTitan = "titan".equals(b.hitOther);
         double crushBonus = byTitan ? (b.touching ? 28.0 : 14.0) + b.hit * 6.5 : 0.0;
         double incident = 0.5 * b.hit * b.hit + crushBonus, localStrength = energy / weight;
         double fatigue = damage.getOrDefault(site, 0.0);
@@ -1639,13 +1813,11 @@ public final class DebrisPhysicsManager {
         }
         if (p.name.contains("clash_chip")) return false;
         int nearby = DestructibleTerrain.countNearbyGrids(w, b.hitAt);
-        if (nearby + pieces.size() - 1 >= DestructibleTerrain.MAX_TOTAL_GRIDS) {
-            if (nearby + 1 >= DestructibleTerrain.MAX_TOTAL_GRIDS) return false;
-            pieces = List.of(left, right);
+        if (nearby + pieces.size() - 1 >= DestructibleTerrain.MAX_TOTAL_GRIDS - 3) {
+            return false;
         }
         if (!DebrisSnapshotManager.admitDebris(pieces.size())) {
-            pieces = List.of(left, right);
-            if (!DebrisSnapshotManager.admitDebris(2)) return false;
+            return false;
         }
         double remain =
                 Math.max(
@@ -1746,6 +1918,7 @@ public final class DebrisPhysicsManager {
             List<TitanPart.Cell> map,
             Vector3d outward,
             double speedScale) {
+        ChunkGridBudget.recordFractureSplit();
         Vector3d pos = new Vector3d(p.pos).fma(0.08, outward);
         TitanPart staged =
                 TitanEngine.createPart(
@@ -2210,10 +2383,53 @@ public final class DebrisPhysicsManager {
                                 someone |=
                                         host.walker.occupiesBlock(c.x + 0.5, c.y + 0.5, c.z + 0.5);
                             if (someone || now != 0 && (now == Integer.MIN_VALUE || !plant(now))) {
-                                n[1]++;
-                                if (OreDistribution.is(of.id()))
-                                    ore.add(new int[] {c.x, c.y, c.z, of.id()});
-                                continue;
+                                boolean relocated = false;
+                                if (now != Integer.MIN_VALUE) {
+                                    for (int rad = 1; rad <= 3 && !relocated; rad++) {
+                                        for (int dy = 0; dy <= 2 && !relocated; dy++) {
+                                            for (int dx = -rad; dx <= rad && !relocated; dx++) {
+                                                for (int dz = -rad; dz <= rad && !relocated; dz++) {
+                                                    if (Math.max(Math.abs(dx), Math.abs(dz)) != rad
+                                                            && dy == 0) continue;
+                                                    int nx = c.x + dx, ny = c.y + dy, nz = c.z + dz;
+                                                    int cur = TitanEngine.worldBlock(w, nx, ny, nz);
+                                                    if (cur != 0 && !plant(cur)) continue;
+                                                    int below =
+                                                            TitanEngine.worldBlock(
+                                                                    w, nx, ny - 1, nz);
+                                                    if (below <= 0 || !TitanEngine.isSolid(below))
+                                                        continue;
+                                                    boolean hitSomeone = false;
+                                                    for (Vector3d v : people)
+                                                        hitSomeone |=
+                                                                Math.abs(v.x - nx - 0.5) < 0.85
+                                                                        && Math.abs(v.z - nz - 0.5)
+                                                                                < 0.85
+                                                                        && ny + 1 > v.y
+                                                                        && ny < v.y + 1.9;
+                                                    if (host != null
+                                                            && host.state == State.HOVER
+                                                            && host.walker != null)
+                                                        hitSomeone |=
+                                                                host.walker.occupiesBlock(
+                                                                        nx + 0.5, ny + 0.5,
+                                                                        nz + 0.5);
+                                                    if (hitSomeone) continue;
+                                                    c.x = nx;
+                                                    c.y = ny;
+                                                    c.z = nz;
+                                                    relocated = true;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!relocated) {
+                                    n[1]++;
+                                    if (OreDistribution.is(of.id()))
+                                        ore.add(new int[] {c.x, c.y, c.z, of.id()});
+                                    continue;
+                                }
                             }
                             int q = quarter.get(c.b);
                             boolean put =

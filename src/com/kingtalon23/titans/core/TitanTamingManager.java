@@ -466,6 +466,27 @@ public final class TitanTamingManager {
         return st.shards;
     }
 
+    public static void tickVoidBeacons(
+            World w, Store<EntityStore> es, TitanPart root, double scale) {
+        if (root == null || !root.corrupted) return;
+        List<Shard> list = shardsOf(root);
+        if (list.isEmpty()) return;
+        int idx = (int) ((SleepingTitanManager.clock / 6) % list.size());
+        Shard sh = list.get(idx);
+        if (sh.severed || sh.cells.isEmpty() || sh.part == null) return;
+        Vector3i tip = sh.cells.get(sh.cells.size() - 1);
+        Vector3d wp =
+                sh.part
+                        .rot
+                        .transform(
+                                new Vector3d(
+                                        tip.x + 0.5 - sh.part.pivot.x,
+                                        tip.y + 0.5 - sh.part.pivot.y,
+                                        tip.z + 0.5 - sh.part.pivot.z))
+                        .add(sh.part.pos);
+        SleepingTitanManager.dust(es, "voidMotes", wp, Math.max(0.8, Math.sqrt(scale)));
+    }
+
     public static int voidNodesRemaining(TitanPart root) {
         if (root == null || !root.corrupted) return 0;
         int left = 0;
@@ -788,10 +809,27 @@ public final class TitanTamingManager {
                     root.walker.halt();
                     root.walker.reflex.stunned = true;
                     if ((st.nextStunParticle -= dt) <= 0) {
-                        st.nextStunParticle = 0.55;
-                        Vector3d headPos = new Vector3d(root.pos).add(0, 9 * root.walker.scale, 0);
+                        st.nextStunParticle = 0.45;
+                        Vector3d heartPos = new Vector3d(root.pos).add(0, 9 * root.walker.scale, 0);
+                        if (root.heart != null && !root.heart.isEmpty()) {
+                            double hx = 0, hy = 0, hz = 0;
+                            for (Vector3i h : root.heart) {
+                                hx += h.x;
+                                hy += h.y;
+                                hz += h.z;
+                            }
+                            double n = root.heart.size();
+                            heartPos =
+                                    root.rot
+                                            .transform(
+                                                    new Vector3d(
+                                                            hx / n + 0.5 - root.pivot.x,
+                                                            hy / n + 0.5 - root.pivot.y,
+                                                            hz / n + 0.5 - root.pivot.z))
+                                            .add(root.pos);
+                        }
                         SleepingTitanManager.dust(
-                                es, "tear", headPos, 0.9, "Rock_Crystal_Void_Block");
+                                es, "tear", heartPos, 1.6, "Rock_Crystal_Cyan_Block");
                     }
                 } else if (SleepingTitanManager.clock >= st.stunUntilTick && st.cureAnim == null) {
                     st.stunUntilTick = 0;

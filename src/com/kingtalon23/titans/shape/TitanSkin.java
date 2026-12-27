@@ -120,59 +120,22 @@ public final class TitanSkin {
                     o.remove("coats");
                     o.addProperty("id", base.id + "_void");
                     o.addProperty("name", "Void " + base.name);
-                    o.addProperty("tint", "#3E1C63");
+                    o.addProperty("tint", "#351854");
 
                     JsonObject coreObj = new JsonObject();
                     coreObj.add(
-                            "blocks",
-                            blockPairs(
-                                    "Rock_Basalt",
-                                    6,
-                                    "Rock_Basalt_Cobble",
-                                    2.5,
-                                    "Rock_Crystal_Void_Block",
-                                    1.5));
+                            "blocks", blockPairs("Rock_Basalt", 6.5, "Rock_Basalt_Cobble", 3.5));
                     o.add("core", coreObj);
 
                     JsonObject subObj = new JsonObject();
                     subObj.addProperty("depth", Math.max(2, base.subDepth));
-                    subObj.add(
-                            "blocks",
-                            blockPairs(
-                                    "Rock_Basalt",
-                                    5.5,
-                                    "Rock_Basalt_Cobble",
-                                    3,
-                                    "Rock_Crystal_Void_Block",
-                                    1.5));
+                    subObj.add("blocks", blockPairs("Rock_Basalt", 6.0, "Rock_Basalt_Cobble", 4.0));
                     o.add("subsurface", subObj);
 
-                    JsonObject sideObj =
-                            o.has("side") && o.get("side").isJsonObject()
-                                    ? o.getAsJsonObject("side")
-                                    : new JsonObject();
-                    JsonArray sideArr =
-                            sideObj.has("blocks") && sideObj.get("blocks").isJsonArray()
-                                    ? sideObj.getAsJsonArray("blocks")
-                                    : new JsonArray();
-                    for (JsonElement pair :
-                            blockPairs(
-                                    "Rock_Basalt",
-                                    5,
-                                    "Rock_Basalt_Cobble",
-                                    2.5,
-                                    "Rock_Crystal_Void_Block",
-                                    1.8)) sideArr.add(pair);
-                    sideObj.add("blocks", sideArr);
-                    o.add("side", sideObj);
-
                     JsonObject accObj = new JsonObject();
-                    accObj.addProperty("veins", Math.max(7, base.veins + 4));
-                    accObj.addProperty("radius", Math.max(1.5, base.accentRadius + 0.45));
-                    accObj.add(
-                            "blocks",
-                            blockPairs(
-                                    "Rock_Crystal_Void_Block", 6, "Rock_Crystal_Purple_Block", 4));
+                    accObj.addProperty("veins", Math.max(9, base.veins + 4));
+                    accObj.addProperty("radius", Math.max(1.5, base.accentRadius + 0.35));
+                    accObj.add("blocks", blockPairs("Rock_Basalt", 6.5, "Rock_Basalt_Cobble", 3.5));
                     o.add("accent", accObj);
 
                     JsonObject eyeObj = new JsonObject();
@@ -180,9 +143,9 @@ public final class TitanSkin {
                             "blocks",
                             blockPairs(
                                     "Rock_Crystal_Void_Block",
-                                    6.5,
+                                    7.0,
                                     "Rock_Crystal_Purple_Block",
-                                    3.5));
+                                    3.0));
                     if (!base.eye.isEmpty()) o.add("eye", eyeObj.deepCopy());
                     if (!base.iris.isEmpty()) o.add("iris", eyeObj.deepCopy());
                     if (!base.spots.isEmpty()) o.add("spots", eyeObj.deepCopy());
@@ -190,7 +153,7 @@ public final class TitanSkin {
 
                     JsonObject vines = new JsonObject();
                     vines.addProperty("block", "Plant_Liana_Void");
-                    vines.addProperty("coverage", Math.max(0.28, base.vineCoverage));
+                    vines.addProperty("coverage", Math.max(0.32, base.vineCoverage));
                     o.add("vines", vines);
 
                     TitanSkin v = parse(o);

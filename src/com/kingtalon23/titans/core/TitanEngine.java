@@ -67,6 +67,7 @@ import com.kingtalon23.titans.persistence.ActiveTitanStore;
 import com.kingtalon23.titans.persistence.ParkedTitanStore;
 import com.kingtalon23.titans.persistence.RidingStateStore;
 import com.kingtalon23.titans.persistence.TitanHomeStore;
+import com.kingtalon23.titans.physics.BlockEntityPool;
 import com.kingtalon23.titans.physics.BlockReleaseQueue;
 import com.kingtalon23.titans.physics.DebrisPhysicsManager;
 import com.kingtalon23.titans.physics.DebrisSettlementHandler;
@@ -188,112 +189,9 @@ public final class TitanEngine {
         return null;
     }
 
-    static Rotation3f toRotation3f(Quaterniond q) {
+    public static Rotation3f toRotation3f(Quaterniond q) {
         Vector3d e = q.getEulerAnglesYXZ(new Vector3d());
         return new Rotation3f((float) e.x, (float) e.y, (float) e.z);
-    }
-
-    static long lastTitanContactLog = -100;
-
-    static void separateTitans() {
-        List<TitanPart> active = new ArrayList<>();
-        for (TitanPart p : parts)
-            if (p.parent == null
-                    && p.walker != null
-                    && p.state == State.HOVER
-                    && p.dying == null
-                    && p.waking == null) active.add(p);
-        if (active.size() < 2) return;
-        Map<TitanPart, List<TitanPart>> byRoot = new java.util.IdentityHashMap<>();
-        for (TitanPart p : parts) {
-            if (p.grid == null
-                    || (p.state != State.ATTACHED && p.state != State.HOVER)
-                    || p.blocks.size() < 20) continue;
-            TitanPart r = root(p);
-            if (r.walker != null && r.state == State.HOVER && r.dying == null && r.waking == null) {
-                byRoot.computeIfAbsent(r, k -> new ArrayList<>()).add(p);
-            }
-        }
-        for (int i = 0; i < active.size(); i++)
-            for (int j = i + 1; j < active.size(); j++) {
-                TitanPart a = active.get(i), b = active.get(j);
-                double maxSpan = 26.0 * (a.walker.scale + b.walker.scale);
-                Vector3d ca = a.walker.centre(), cb = b.walker.centre();
-                double cDx = cb.x - ca.x, cDz = cb.z - ca.z, cDist = Math.hypot(cDx, cDz);
-                if (cDist > maxSpan
-                        || Math.abs(a.pos.y - b.pos.y)
-                                > 22.0 * Math.max(a.walker.scale, b.walker.scale)) continue;
-
-                double rA = Math.max(6.5, 16.0 * a.walker.scale),
-                        rB = Math.max(6.5, 16.0 * b.walker.scale);
-                double bestOv = (rA + rB) - cDist;
-                double bestNx = cDist > 1e-4 ? cDx / cDist : 1.0,
-                        bestNz = cDist > 1e-4 ? cDz / cDist : 0.0;
-                String hitLabel = a.name + " <-> " + b.name;
-
-                List<TitanPart> paList = byRoot.getOrDefault(a, List.of(a));
-                List<TitanPart> pbList = byRoot.getOrDefault(b, List.of(b));
-                for (TitanPart pa : paList) {
-                    double radA = Math.max(2.2, Math.cbrt(pa.blocks.size()) * 0.78);
-                    for (TitanPart pb : pbList) {
-                        double radB = Math.max(2.2, Math.cbrt(pb.blocks.size()) * 0.78);
-                        if (Math.abs(pa.pos.y - pb.pos.y) >= radA + radB) continue;
-                        double pdx = pb.pos.x - pa.pos.x, pdz = pb.pos.z - pa.pos.z;
-                        double pDist = Math.hypot(pdx, pdz);
-                        double pOv = (radA + radB) - pDist;
-                        if (pOv > bestOv) {
-                            bestOv = pOv;
-                            double pnx = pDist > 1e-4 ? pdx / pDist : bestNx;
-                            double pnz = pDist > 1e-4 ? pdz / pDist : bestNz;
-                            double bx = bestNx * 0.7 + pnx * 0.3, bz = bestNz * 0.7 + pnz * 0.3;
-                            double bl = Math.hypot(bx, bz);
-                            if (bl > 1e-4) {
-                                bestNx = bx / bl;
-                                bestNz = bz / bl;
-                            }
-                            hitLabel = pa.name + " <-> " + pb.name;
-                        }
-                    }
-                }
-                if (bestOv <= 0) continue;
-
-                double ov = Math.min(bestOv + 0.25, 6.0);
-                double tx = -bestNz, tz = bestNx;
-                double mA = Math.max(100.0, a.blocks.size()), mB = Math.max(100.0, b.blocks.size());
-                double pushA = ov * (mB / (mA + mB)), pushB = ov * (mA / (mA + mB));
-                double slide = Math.min(0.45, ov * 0.30);
-                double dax = -bestNx * pushA + tx * slide, daz = -bestNz * pushA + tz * slide;
-                double dbx = bestNx * pushB - tx * slide, dbz = bestNz * pushB - tz * slide;
-                ca.x += dax;
-                ca.z += daz;
-                a.pos.x += dax;
-                a.pos.z += daz;
-                for (KinematicRig.Limb l : a.walker.limbs()) {
-                    l.at.x += dax;
-                    l.at.z += daz;
-                }
-                cb.x += dbx;
-                cb.z += dbz;
-                b.pos.x += dbx;
-                b.pos.z += dbz;
-                for (KinematicRig.Limb l : b.walker.limbs()) {
-                    l.at.x += dbx;
-                    l.at.z += dbz;
-                }
-                if (bestOv > 0.12 && ticks - lastTitanContactLog >= 12) {
-                    lastTitanContactLog = ticks;
-                    a.walker.reels(
-                            new Vector3d(-bestNx, 0, -bestNz),
-                            Math.min(2.5, Math.max(0.7, pushA * 1.6)));
-                    b.walker.reels(
-                            new Vector3d(bestNx, 0, bestNz),
-                            Math.min(2.5, Math.max(0.7, pushB * 1.6)));
-                    log(
-                            String.format(
-                                    "TITAN CONTACT %s overlap=%.2f dist=%.1f push=%.2f/%.2f",
-                                    hitLabel, bestOv, cDist, pushA, pushB));
-                }
-            }
     }
 
     public static void lift(
@@ -731,6 +629,17 @@ public final class TitanEngine {
                                                                                 x * 32 + i,
                                                                                 z * 32 + j));
                                                 }
+                                        if (!parts.contains(p)) {
+                                            if (p.gridRef != null && p.gridRef.isValid()) {
+                                                p.gridRef
+                                                        .getStore()
+                                                        .removeEntity(
+                                                                p.gridRef, RemoveReason.REMOVE);
+                                            }
+                                            p.grid = null;
+                                            p.gridRef = null;
+                                            return;
+                                        }
                                         keepTicking(p, "spawn");
 
                                         Holder<EntityStore> eh = EntityStore.REGISTRY.newHolder();
@@ -1123,7 +1032,7 @@ public final class TitanEngine {
 
     static long counted;
 
-    public static void broke(TitanPart p, int x, int y, int z) {
+    static void broke(TitanPart p, int x, int y, int z) {
         p.marked = true;
         World active = world;
         if (active != null && p.state == State.ATTACHED)
@@ -1613,6 +1522,7 @@ public final class TitanEngine {
 
         private static boolean nothing(World w) {
             if (w == world && (!parts.isEmpty() || !meters.isEmpty())
+                    || BlockEntityPool.any(w)
                     || !slices.isEmpty()
                     || VillageLife.active()
                     || FootstepCrushHandler.busy(w)
@@ -1633,7 +1543,8 @@ public final class TitanEngine {
                             + " part(s) that were in it are forgotten here");
             parts.clear();
             slices.clear();
-            DebrisSettlementHandler.clear();
+            DebrisPhysicsManager.clear();
+            BlockEntityPool.closed(w);
             DestructibleTerrain.closed(w);
             TitanCollision.closed(w);
             SilkWebTrap.closed(w);
@@ -1697,7 +1608,13 @@ public final class TitanEngine {
             if (!slices.isEmpty()) SafeExecutor.on(here, () -> sliced(here));
             World w = world;
             if (here == w) for (Meter m : meters) m.tick();
-            if (w == null || parts.isEmpty() || store != w.getEntityStore().getStore()) return;
+            if (w == null || parts.isEmpty() || store != w.getEntityStore().getStore()) {
+                if (BlockEntityPool.any(here)) {
+                    DebrisPhysicsManager.tickAll(here, store);
+                    BlockEntityPool.writeAndMaintain(here, store);
+                }
+                return;
+            }
             ticks++;
             if (ticks % 6 == 0) SafeExecutor.on(w, () -> DeckLoadSolver.tick(w));
             for (TitanPart p : parts)
@@ -1760,11 +1677,7 @@ public final class TitanEngine {
                         && root(p).dying == null
                         && (p.pool <= 0 || gone(p, p.heart))) kill(root(p), "heart destroyed");
             at = PerformanceProfiler.lap("joints and heart", at);
-            DebrisPhysicsManager.tickAll(w, store);
-            CombatMoveSelector.waves(w, store, dt);
-            at = PerformanceProfiler.lap("falling parts and waves", at);
-            DestructibleTerrain.tick(w);
-            for (TitanPart p : parts)
+            for (TitanPart p : new ArrayList<>(parts))
                 if (p.waking != null) p.waking.pose(dt);
                 else if (p.walker != null && p.state == State.HOVER) walkTick(store, w, p, dt);
             at = PerformanceProfiler.lap("mind, fight and body", at);
@@ -1793,17 +1706,24 @@ public final class TitanEngine {
                         TerrainImpactHandler.avoid(p, dt);
                         if (p.sole != null) p.sole.finish();
                     }
-                    case FALLING -> {}
-                    default -> {
-                        continue;
-                    }
+                    default -> {}
                 }
-                write(store, p);
             }
             at = PerformanceProfiler.lap("placing the parts", at);
             DestructibleTerrain.tick(w);
             TitanCollision.tick(w);
             at = PerformanceProfiler.lap("what its limbs run into", at);
+            DebrisPhysicsManager.tickAll(w, store);
+            for (TitanPart p : parts) {
+                if (p.state == State.HOVER
+                        || p.state == State.ATTACHED
+                        || p.state == State.FALLING) {
+                    write(store, p);
+                }
+            }
+            BlockEntityPool.writeAndMaintain(w, store);
+            CombatMoveSelector.waves(w, store, dt);
+            at = PerformanceProfiler.lap("falling parts and waves", at);
             InteriorRoomManager.tick(w, store);
             healTick(store, dt);
             TitanBossBar.tick(w, store);
@@ -2156,7 +2076,7 @@ public final class TitanEngine {
         if (k.held) return;
         double up = k.climbs() * k.scale + 4, down = Math.max(up + 4, 64 * k.scale + 48);
         float effDt = (float) (dt * k.recoilDtFactor(dt));
-        k.moves(effDt, land(w, up, down));
+        k.moves(effDt, land(w, k, up, down));
         PerformanceProfiler.lap("of that body", at);
         p.pos.set(k.root.pos);
         p.restRot.rotationY(-swayYaw).mul(k.root.rot);
@@ -2227,22 +2147,62 @@ public final class TitanEngine {
     }
 
     public static KinematicRig.Ground land(World w, double up, double down) {
+        return land(w, null, up, down);
+    }
+
+    static KinematicRig.Ground land(World w, @Nullable TitanBody k, double up, double down) {
         java.util.Map<Long, Integer> mouths = TunnelNetwork.mouths(w);
         return (x, z, near) -> {
-            return TunnelNetwork.over(
-                    mouths,
-                    groundTop(
+            double top =
+                    walkableGroundTop(
                             w,
+                            k,
                             (int) Math.floor(x),
                             (int) Math.floor(z),
+                            near,
                             (int) Math.ceil(near + up),
-                            (int) Math.floor(near - down)),
-                    x,
-                    z,
-                    near,
-                    up,
-                    down);
+                            (int) Math.floor(near - down));
+            return TunnelNetwork.over(mouths, top, x, z, near, up, down);
         };
+    }
+
+    static double walkableGroundTop(
+            World w, @Nullable TitanBody k, int x, int z, double near, int from, int to) {
+        BlockSection in = null;
+        boolean skipTallStructures = k != null && k.started && k.structureCrusher();
+        int baseFloorY = (int) Math.floor(near);
+        for (int y = from; y >= to; y--) {
+            if (in == null || (y & 31) == 31) {
+                Ref<ChunkStore> sec = w.getChunkStore().getChunkSectionReferenceAtBlock(x, y, z);
+                in =
+                        sec == null || !sec.isValid()
+                                ? null
+                                : sec.getStore().getComponent(sec, BlockSection.getComponentType());
+                if (in == null) return Double.NaN;
+            }
+            if (DestructibleTerrain.isPending(w, x, y, z)) continue;
+            int id = in.get(x, y, z);
+            if (!isSolid(id)) continue;
+            String n = blockName(id);
+            if (n.startsWith("Wood_") || n.startsWith("Plant_")) continue;
+            if (k != null
+                    && k.started
+                    && k.structureCrusher()
+                    && (n.startsWith("Rock_Ice") || n.startsWith("Ice_"))
+                    && k.rock != null
+                    && (k.rock.wet(x, y - 1, z) || k.rock.wet(x, y - 2, z))
+                    && ((y + 1) > k.groundY() + 0.35
+                            || DestructibleTerrain.hasRecentIceBreakNear(w, x, z, 22.0))) {
+                continue;
+            }
+            if (skipTallStructures
+                    && (y + 1) > near + 2.25
+                    && DestructibleTerrain.isStandingStructureWall(id, y, baseFloorY)) {
+                continue;
+            }
+            return y + 1;
+        }
+        return Double.NaN;
     }
 
     public static double groundTop(World w, int x, int z, int from, int to) {
@@ -2611,7 +2571,8 @@ public final class TitanEngine {
         }
         parts.clear();
         asked.clear();
-        DebrisSettlementHandler.clear();
+        DebrisPhysicsManager.clear();
+        DestructibleTerrain.clearAll();
         TitanCombatController.clear();
         InteriorRoomManager.clear();
         if (world != null) {
@@ -2621,6 +2582,37 @@ public final class TitanEngine {
             VolcanoCrust.clear(world);
             ProjectileManager.clear();
             FluidStreamJet.clear(world);
+            Store<EntityStore> es = world.getEntityStore().getStore();
+            if (es.isInThread()) {
+                BlockEntityPool.clear(world, es);
+                java.util.Set<Ref<EntityStore>> queuedEntities = new java.util.HashSet<>();
+                for (Removal rm : removals) if (rm.e() != null) queuedEntities.add(rm.e());
+                java.util.Set<Ref<EntityStore>> swept = new java.util.HashSet<>();
+                List<Vector3d> centers = new ArrayList<>();
+                centers.add(new Vector3d(-760, 121, 115));
+                centers.add(new Vector3d(1188, 114, -1475));
+                for (PlayerRef pr : world.getPlayerRefs()) {
+                    if (pr.getTransform() != null)
+                        centers.add(new Vector3d(pr.getTransform().getPosition()));
+                }
+                for (Vector3d c : centers) {
+                    for (Ref<EntityStore> e :
+                            new ArrayList<>(
+                                    com.hypixel.hytale.server.core.util.TargetUtil
+                                            .getAllEntitiesInSphere(c, 240, es))) {
+                        if (e == null || !e.isValid() || !swept.add(e)) continue;
+                        if (es.getComponent(e, PlayerRef.getComponentType()) != null) continue;
+                        if (es.getComponent(e, ItemComponent.getComponentType()) != null) {
+                            es.removeEntity(e, RemoveReason.REMOVE);
+                        } else if (es.getComponent(e, ChunkGridAttachment.getComponentType())
+                                        != null
+                                && !queuedEntities.contains(e)) {
+                            removals.add(new Removal("orphan_grid", e, null, "orphan"));
+                        }
+                    }
+                }
+                drainRemovals();
+            }
         }
         jobs.clear();
         meters.clear();

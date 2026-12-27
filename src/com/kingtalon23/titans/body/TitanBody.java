@@ -71,7 +71,7 @@ public abstract class TitanBody {
             knockVel.x += deltaVel.x;
             knockVel.z += deltaVel.z;
         }
-        double maxV = 32.0;
+        double maxV = 24.0;
         double h2 = knockVel.x * knockVel.x + knockVel.z * knockVel.z;
         if (h2 > maxV * maxV) {
             double s = maxV / Math.sqrt(h2);
@@ -80,7 +80,7 @@ public abstract class TitanBody {
         }
         if (stagger > 0.01) {
             recoilTimer = Math.max(recoilTimer, stagger);
-            recoilScale = Math.min(recoilScale, 0.15);
+            recoilScale = Math.min(recoilScale, 0.78);
         }
     }
 
@@ -95,7 +95,7 @@ public abstract class TitanBody {
         if (knockVel.lengthSquared() > 1e-4) {
             pos.x += knockVel.x * dt;
             pos.z += knockVel.z * dt;
-            double damp = Math.exp(-1.15 * dt);
+            double damp = Math.exp(-2.15 * dt);
             knockVel.mul(damp);
             if (knockVel.lengthSquared() < 1e-4) knockVel.zero();
             moved = true;
@@ -145,6 +145,10 @@ public abstract class TitanBody {
     public boolean heavyCrusher() {
         String c = shape.cls;
         return c != null && (c.equals("titan") || c.equals("colossus") || c.equals("primordial"));
+    }
+
+    public boolean structureCrusher() {
+        return heavyCrusher() || ("brute".equals(shape.cls) && scale >= 0.72);
     }
 
     public Runnable onSlapImpact = () -> {};

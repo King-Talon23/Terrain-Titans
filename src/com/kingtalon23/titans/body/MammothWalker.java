@@ -161,6 +161,7 @@ public final class MammothWalker extends TitanBody {
             bob = new Spring(),
             headYaw = new Spring(),
             headPitch = new Spring(),
+            tuskLift = new Spring(),
             lame = new Spring(),
             level = new Spring(),
             curlUp = new Spring(),
@@ -816,9 +817,11 @@ public final class MammothWalker extends TitanBody {
                 h = world.top(x, z, near);
         if (!Double.isNaN(h) && h < near + win + 0.5) return h;
         if (!Double.isNaN(h)) {
-            for (double up = near + win; up <= near + far; up += win) {
-                double t = world.top(x, z, up);
-                if (!Double.isNaN(t) && t < up + win + 0.5) return t;
+            if (!started) {
+                for (double up = near + win; up <= near + far; up += win) {
+                    double t = world.top(x, z, up);
+                    if (!Double.isNaN(t) && t < up + win + 0.5) return t;
+                }
             }
             return Double.NaN;
         }
@@ -925,8 +928,8 @@ public final class MammothWalker extends TitanBody {
         v += KinematicRig.clamp(want - v, -acc * dt, acc * dt);
         if (!dying && recoilTimer > 0) {
             double rf = recoilDtFactor(dt);
-            if (recoilTimer > 0.05 && v > 0) v = 0;
-            else v *= rf;
+            if (knockVel.lengthSquared() > 0.25 && recoilTimer > 0.05 && v > 0) v = 0;
+            else v = Math.min(v, Math.max(v * 0.94, want * Math.max(0.72, rf)));
         }
         Vector3d a = ahead();
         double dx = a.x * v * dt, dz = a.z * v * dt;
@@ -943,13 +946,13 @@ public final class MammothWalker extends TitanBody {
                             pos.y - high,
                             3.0 * s,
                             14.0 * s,
-                            heavyCrusher(),
+                            structureCrusher(),
                             rock,
                             clear);
             dx = mv.dx();
             dz = mv.dz();
             lastObstructed = mv.blocked();
-            if (mv.blocked()) v *= 0.35;
+            if (mv.blocked()) v *= Math.exp(-3.5 * dt);
         }
         double nx = pos.x + dx, nz = pos.z + dz;
         if (act != null && act.drives() && !open(nx, nz)) {
@@ -1154,8 +1157,10 @@ public final class MammothWalker extends TitanBody {
                     lameR += (l.side > 0 ? -1 : 1) * Math.toRadians(5);
                 }
         pitch.to(
-                KinematicRig.clamp(up * 0.85, -Math.toRadians(26), Math.toRadians(26)) * (1 - low),
-                5 / q,
+                KinematicRig.clamp(
+                                up * (up < 0 ? 1.0 : 0.88), -Math.toRadians(26), Math.toRadians(26))
+                        * (1 - low),
+                6 / q,
                 dt);
         roll.to(
                 KinematicRig.clamp(side * 0.7, -Math.toRadians(20), Math.toRadians(20)) * (1 - low),
@@ -1258,6 +1263,27 @@ public final class MammothWalker extends TitanBody {
             root.rot.rotateX(-ap);
             root.pos.set(hw).sub(root.rot.transform(new Vector3d(hip)));
         } else if (ap < -1e-4) root.rot.rotateX(-ap);
+        if (!phys.airborne && low < 0.01 && ap < 0.05) {
+            double dropNeed = 0;
+            for (Leg l : legs) {
+                if (!l.alive() || l.lifted || l.limb.swinging) continue;
+                Limb b = l.limb;
+                double liveG = top(b.at.x, b.at.z);
+                if (!Double.isNaN(liveG)
+                        && liveG < b.at.y - 0.04
+                        && b.at.y - liveG <= Math.max(8.5, 9.0 * s)) {
+                    b.at.y = KinematicRig.lerp(b.at.y, liveG, 1 - Math.exp(-18 * dt));
+                }
+                Vector3d hw = root.rot.transform(new Vector3d(l.upper.offset)).add(root.pos);
+                double horiz = Math.hypot(b.at.x - hw.x, b.at.z - hw.z);
+                double maxR = 0.975 * b.len;
+                if (horiz < maxR) {
+                    double maxHipY = b.at.y + Math.sqrt(maxR * maxR - horiz * horiz);
+                    if (hw.y > maxHipY) dropNeed = Math.max(dropNeed, hw.y - maxHipY);
+                }
+            }
+            if (dropNeed > 0) root.pos.y -= Math.min(dropNeed, 2.5 * s);
+        }
         double lift = a == null ? 0 : a.front;
         for (Leg l : legs) {
             if (!l.alive()) {
@@ -1292,7 +1318,9 @@ public final class MammothWalker extends TitanBody {
             }
             if (!b.swinging && !l.lifted && !phys.airborne) {
                 double liveG = top(b.at.x, b.at.z);
-                if (!Double.isNaN(liveG) && liveG < b.at.y - 0.04 && b.at.y - liveG <= 3.5 * s) {
+                if (!Double.isNaN(liveG)
+                        && liveG < b.at.y - 0.04
+                        && b.at.y - liveG <= Math.max(8.5, 9.0 * s)) {
                     b.at.y = KinematicRig.lerp(b.at.y, liveG, 1 - Math.exp(-18 * dt));
                 }
             }
@@ -1337,18 +1365,100 @@ public final class MammothWalker extends TitanBody {
         headPitch.to(wp + reflex.headPitch, 3 / q, dt);
         if (head.alive()) {
             head.local
-                    .rotationYXZ(headYaw.x * (1 - low), headPitch.x * (1 - low), 0)
+                    .rotationYXZ(headYaw.x * (1 - low), (headPitch.x - tuskLift.x) * (1 - low), 0)
                     .slerp(sleepPose.get("head"), low);
             head.follow();
         }
+        for (Bone b : new Bone[] {tuskL, tuskR})
+            if (b.alive()) {
+                b.local.identity().slerp(sleepPose.get(b == tuskL ? "tusk_l" : "tusk_r"), low);
+                b.follow();
+            }
+        boolean wadingWater =
+                rock != null
+                        && (rock.wet(
+                                        (int) Math.floor(pos.x),
+                                        (int) Math.floor(pos.y - high + 1.5),
+                                        (int) Math.floor(pos.z))
+                                || rock.wet(
+                                        (int) Math.floor(pos.x),
+                                        (int) Math.floor(pos.y - high + 3.5),
+                                        (int) Math.floor(pos.z)));
+        if (head.alive()
+                && !asleep()
+                && low < 0.15
+                && !wadingWater
+                && (a == null || !a.ploughs())) {
+            head.local.rotationYXZ(headYaw.x * (1 - low), headPitch.x * (1 - low), 0);
+            head.follow();
+            double needLift = 0.0;
+            Vector3d probe = new Vector3d();
+            for (int sideSign : new int[] {1, -1}) {
+                Bone tb = sideSign > 0 ? tuskL : tuskR;
+                if (!tb.alive()) continue;
+                tb.local.identity();
+                tb.follow();
+                Vector3d tipOff = sideSign > 0 ? tuskTipL : tuskTipR;
+                for (double frac : new double[] {0.38, 0.68, 1.0}) {
+                    double bellyDip = frac < 0.9 ? -2.2 * s : 0.0;
+                    tb.rot
+                            .transform(
+                                    probe.set(
+                                            tipOff.x * frac,
+                                            tipOff.y * frac + bellyDip,
+                                            tipOff.z * frac))
+                            .add(tb.pos);
+                    double gy = top(probe.x, probe.z);
+                    if (!Double.isNaN(gy)) {
+                        double minClearY = gy + 0.65 * s;
+                        if (probe.y < minClearY) {
+                            double arm =
+                                    Math.max(
+                                            4.5 * s,
+                                            Math.hypot(probe.x - head.pos.x, probe.z - head.pos.z));
+                            needLift =
+                                    Math.max(
+                                            needLift,
+                                            Math.min(
+                                                    0.62,
+                                                    Math.atan2(minClearY - probe.y, arm) * 1.15));
+                        }
+                    }
+                }
+            }
+            tuskLift.to(needLift, (needLift >= tuskLift.x ? 18.0 : 4.0) / q, dt);
+            head.local
+                    .rotationYXZ(headYaw.x * (1 - low), (headPitch.x - tuskLift.x) * (1 - low), 0)
+                    .slerp(sleepPose.get("head"), low);
+            head.follow();
+            for (Bone b : new Bone[] {tuskL, tuskR})
+                if (b.alive()) {
+                    b.local.identity().slerp(sleepPose.get(b == tuskL ? "tusk_l" : "tusk_r"), low);
+                    b.follow();
+                }
+        } else {
+            tuskLift.to(0.0, 4.0 / q, dt);
+        }
         double sw = 0.045 * Math.sin(0.9 * t / q) + 0.03 * Math.sin(2.3 * t / q + 1), k0 = 0;
+        double runCarry =
+                KinematicRig.clamp(
+                                (v - n("walk", 5) * q)
+                                        / Math.max(1.0, n("run", 13) * q - n("walk", 5) * q),
+                                0,
+                                1)
+                        * 0.85;
+        double effCurl = Math.max(0.28, Math.max(curlUp.x, runCarry));
+        double wallTuck = KinematicRig.clamp((effCurl - 0.35) / 0.85, 0, 1);
         for (int i = 0; i < 4; i++) {
             Bone b = trunk[i];
             if (!b.alive()) continue;
+            double baseDeg =
+                    (i == 0 ? 34 : (i == 1 ? 30 : 32)) * Math.min(effCurl, 0.35)
+                            + (i == 0 ? 54 : (i == 1 ? 44 : (i == 2 ? 46 : 42))) * wallTuck;
             double curl =
-                    Math.toRadians(4 + 5 * i) * (0.5 + 0.5 * Math.sin(0.7 * t / q + i * 0.8))
+                    Math.toRadians(5 + 7 * i) * (0.55 + 0.45 * Math.sin(0.8 * t / q + i * 0.7))
                             + (a == null ? 0 : a.trunk[i]) * (a == null ? 0 : a.weight)
-                            + Math.toRadians(i == 0 ? 22 : 14) * curlUp.x * (1 - low);
+                            + Math.toRadians(baseDeg) * (1 - low);
             Quaterniond r = new Quaterniond();
             if (i > 0 && a != null) curl *= 1 - 0.85 * KinematicRig.clamp(a.trunkAim, 0, 1);
             if (i == 1 && a != null) r.rotationZ(a.trunkSide * a.weight * (1 - 0.6 * k0));
@@ -1374,17 +1484,38 @@ public final class MammothWalker extends TitanBody {
         }
         if (trunk[3].alive()) {
             Vector3d tip = trunkTip();
-            curlUp.to(
-                    KinematicRig.clamp(
-                            (top(tip.x, tip.z) + 2 * s - tip.y) / (5 * s) + curlUp.x * 0.6, 0, 1.6),
-                    4 / q,
-                    dt);
-        }
-        for (Bone b : new Bone[] {tuskL, tuskR})
-            if (b.alive()) {
-                b.local.identity().slerp(sleepPose.get(b == tuskL ? "tusk_l" : "tusk_r"), low);
-                b.follow();
+            double baseGround = pos.y - high;
+            double tipG = top(tip.x, tip.z);
+            double fwdX = Math.sin(yaw()), fwdZ = Math.cos(yaw());
+            double wallTop = baseGround;
+            if (!Double.isNaN(tipG))
+                wallTop = Math.max(wallTop, Math.min(tipG, baseGround + 18.0 * s));
+            if (rock != null) {
+                int by0 = (int) Math.ceil(baseGround + 2.0 * s),
+                        by1 = (int) Math.ceil(baseGround + 17.0 * s);
+                for (double distAhead :
+                        new double[] {
+                            2.0 * s, 4.5 * s, 7.5 * s, 11.5 * s, 16.5 * s, 22.5 * s, 29.0 * s
+                        }) {
+                    int bx = (int) Math.floor(head.pos.x + fwdX * distAhead),
+                            bz = (int) Math.floor(head.pos.z + fwdZ * distAhead);
+                    for (int by = by1; by >= by0; by--) {
+                        if (rock.obstacle(bx, by, bz)) {
+                            wallTop = Math.max(wallTop, by + 1.0);
+                            break;
+                        }
+                    }
+                }
             }
+            double need =
+                    wallTop > baseGround + 2.5 * s
+                            ? KinematicRig.clamp((wallTop - baseGround) / (8.0 * s), 1.12, 1.35)
+                            : (!Double.isNaN(tipG)
+                                    ? KinematicRig.clamp(
+                                            (tipG + 2.6 * s - tip.y) / (5.0 * s), 0.0, 0.72)
+                                    : 0.0);
+            curlUp.to(KinematicRig.clamp(need, 0, 1.35), (need >= curlUp.x ? 20.0 : 1.6) / q, dt);
+        }
     }
 
     @SuppressWarnings("unchecked")

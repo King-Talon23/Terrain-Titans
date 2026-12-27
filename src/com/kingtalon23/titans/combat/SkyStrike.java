@@ -336,7 +336,7 @@ public final class SkyStrike extends TitanAttack {
 
     @Override
     public boolean gouges() {
-        return !off && (is("wingslap") || is("taillash") || is("stoop"));
+        return !off && (is("wingslap") || is("taillash"));
     }
 
     @Override

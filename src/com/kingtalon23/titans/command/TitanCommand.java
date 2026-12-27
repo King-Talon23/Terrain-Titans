@@ -18,6 +18,7 @@ import com.kingtalon23.titans.behavior.VillageLife;
 import com.kingtalon23.titans.body.SlopeOrientation;
 import com.kingtalon23.titans.combat.MoveLibrary;
 import com.kingtalon23.titans.combat.TitanCombatController;
+import com.kingtalon23.titans.core.ChunkGridBudget;
 import com.kingtalon23.titans.core.PerformanceProfiler;
 import com.kingtalon23.titans.core.SafeExecutor;
 import com.kingtalon23.titans.core.TitanEngine;
@@ -32,8 +33,8 @@ import com.kingtalon23.titans.gear.FlightReplay;
 import com.kingtalon23.titans.gear.GrappleRigController;
 import com.kingtalon23.titans.persistence.ActiveTitanStore;
 import com.kingtalon23.titans.persistence.TitanHomeStore;
+import com.kingtalon23.titans.physics.BlockEntityPool;
 import com.kingtalon23.titans.physics.CameraQuakeEffects;
-import com.kingtalon23.titans.physics.DebrisSnapshotManager;
 import com.kingtalon23.titans.physics.FootstepCrushHandler;
 import com.kingtalon23.titans.shape.TitanSkin;
 import com.kingtalon23.titans.wake.SleepingTitanManager;
@@ -74,6 +75,23 @@ public class TitanCommand extends AbstractCommandCollection {
                         "build a 2-layer vs 1-layer ice sheet over water for Phase 5 ice testing"));
         addSubCommand(
                 new Simple(
+                        "testarcticbay",
+                        "stage clean deep-water FluidSection Arctic bay for thin-ice wading"
+                                + " showcase"));
+        addSubCommand(
+                new Simple(
+                        "testarcticbayice",
+                        "cap staged FluidSection Arctic bay with unbroken 1-block Rock_Ice sheet"));
+        addSubCommand(
+                new Simple(
+                        "cleanprairie",
+                        "restore spotless green prairie arena with zero item drops"));
+        addSubCommand(
+                new Simple(
+                        "stagebridge",
+                        "carve sunken rocky ravine beneath outer bridge spans at player position"));
+        addSubCommand(
+                new Simple(
                         "testpit",
                         "collapse the ground directly under one planted foot of the nearest"
                                 + " Titan"));
@@ -90,6 +108,11 @@ public class TitanCommand extends AbstractCommandCollection {
                         "testpin",
                         "release an off-center log at tusk height and drop a stone slab onto a"
                                 + " planted foot"));
+        addSubCommand(
+                new Simple(
+                        "testblockentity",
+                        "M0 spike: drop 40 tumbling 3D Jolt BlockEntity rubble shards using 0"
+                                + " ChunkGrids"));
         addSubCommand(
                 new Simple(
                         "testmetrics", "report recent server tick durations and the debris queue"));
@@ -162,6 +185,19 @@ public class TitanCommand extends AbstractCommandCollection {
                         switch (name) {
                             case "testlimb" ->
                                     TitanTestArenaBuilder.testLimb(world, store, ref, reply(ctx));
+                            case "testblockentity" -> {
+                                var tr =
+                                        store.getComponent(
+                                                ref,
+                                                com.hypixel.hytale.server.core.modules.entity
+                                                        .component.TransformComponent
+                                                        .getComponentType());
+                                org.joml.Vector3d at =
+                                        tr != null
+                                                ? new org.joml.Vector3d(tr.getPosition())
+                                                : new org.joml.Vector3d(-760, 121, 115);
+                                BlockEntityPool.spawnTestShower(world, store, at, reply(ctx));
+                            }
                             case "testmetrics" -> {
                                 var metric = world.getBufferedTickLengthMetricSet();
                                 long[] values =
@@ -183,10 +219,8 @@ public class TitanCommand extends AbstractCommandCollection {
                                                     + values[values.length - 1]
                                                     + " budgetns="
                                                     + world.getTickStepNanos()
-                                                    + " live="
-                                                    + DebrisSnapshotManager.live()
-                                                    + " removing="
-                                                    + TitanEngine.removalCount());
+                                                    + " "
+                                                    + ChunkGridBudget.format(world));
                             }
                             case "testtimber", "testhightimber", "teststone", "testhighstone" ->
                                     TitanTestArenaBuilder.testBeam(
@@ -203,6 +237,15 @@ public class TitanCommand extends AbstractCommandCollection {
                                     TitanTestArenaBuilder.testBridge(world, store, ref, reply(ctx));
                             case "testice" ->
                                     TitanTestArenaBuilder.testIce(world, store, ref, reply(ctx));
+                            case "testarcticbay" ->
+                                    TitanTestArenaBuilder.testArcticBay(world, false, reply(ctx));
+                            case "testarcticbayice" ->
+                                    TitanTestArenaBuilder.testArcticBay(world, true, reply(ctx));
+                            case "cleanprairie" ->
+                                    TitanTestArenaBuilder.cleanPrairie(world, store, reply(ctx));
+                            case "stagebridge" ->
+                                    TitanTestArenaBuilder.stageBridgeRavine(
+                                            world, store, ref, reply(ctx));
                             case "testpit" ->
                                     TitanTestArenaBuilder.testPit(world, store, ref, reply(ctx));
                             case "testwall" ->
@@ -1172,6 +1215,8 @@ public class TitanCommand extends AbstractCommandCollection {
         private final RequiredArg<String> style;
         private final OptionalArg<Integer> tx =
                 withOptionalArg("x", "optional world target x", ArgTypes.INTEGER);
+        private final OptionalArg<Integer> ty =
+                withOptionalArg("y", "optional world target y", ArgTypes.INTEGER);
         private final OptionalArg<Integer> tz =
                 withOptionalArg("z", "optional world target z", ArgTypes.INTEGER);
 
@@ -1206,9 +1251,10 @@ public class TitanCommand extends AbstractCommandCollection {
                     m =
                             (move.get(ctx) + (style == null ? "" : "." + style.get(ctx)))
                                     .toLowerCase(java.util.Locale.ROOT);
+            double spotY = ty.provided(ctx) ? (ty.get(ctx) + 0.5) : Double.NaN;
             org.joml.Vector3d spot =
                     tx.provided(ctx) && tz.provided(ctx)
-                            ? new org.joml.Vector3d(tx.get(ctx) + 0.5, 80, tz.get(ctx) + 0.5)
+                            ? new org.joml.Vector3d(tx.get(ctx) + 0.5, spotY, tz.get(ctx) + 0.5)
                             : null;
             if (CaveLife.named(r)) {
                 SafeExecutor.on(world, () -> CaveLife.attack(world, r, m, reply(ctx)));

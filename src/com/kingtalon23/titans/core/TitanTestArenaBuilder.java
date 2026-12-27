@@ -5,15 +5,26 @@ import static com.kingtalon23.titans.core.TitanPart.*;
 import static com.kingtalon23.titans.core.TitanPartDamageHandler.*;
 
 import com.hypixel.hytale.component.Ref;
+import com.hypixel.hytale.component.RemoveReason;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType;
+import com.hypixel.hytale.server.core.asset.type.fluid.Fluid;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
 import com.hypixel.hytale.server.core.universe.world.World;
+import com.hypixel.hytale.server.core.universe.world.chunk.BlockOperations;
+import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection;
+import com.hypixel.hytale.server.core.universe.world.chunk.section.ChunkSection;
+import com.hypixel.hytale.server.core.universe.world.chunk.section.FluidSection;
+import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.kingtalon23.titans.body.KinematicRig;
+import com.kingtalon23.titans.physics.BlockEntityPool;
 import com.kingtalon23.titans.physics.BlockReleaseQueue;
 import com.kingtalon23.titans.physics.DebrisPhysicsManager;
 import com.kingtalon23.titans.physics.DebrisSettlementHandler;
+import com.kingtalon23.titans.physics.FootstepCrushHandler;
+import com.kingtalon23.titans.physics.JoltPhysicsWorld;
+import com.kingtalon23.titans.shape.TitanShape;
 import com.kingtalon23.titans.world.StoneTerrainAdapter;
 
 import org.joml.Quaterniond;
@@ -127,6 +138,455 @@ public final class TitanTestArenaBuilder {
                         + " west=2-layer east=1-layer material="
                         + blockName(ice));
         reply.accept("Ice sheet 49x25 built at " + cx + "," + wy + "," + cz);
+    }
+
+    public static void testArcticBay(World w, boolean placeIceSheet, Consumer<String> reply) {
+        int iceId = BlockType.getAssetMap().getIndex("Rock_Ice");
+        int snowId = BlockType.getAssetMap().getIndex("Soil_Snow");
+        int gravelId = BlockType.getAssetMap().getIndex("Soil_Gravel");
+        Fluid waterFluid = Fluid.getAssetMap().getAsset("Water_Source");
+        if (waterFluid == null) {
+            for (int i = 1; i < 64; i++) {
+                Fluid cand = Fluid.getAssetMap().getAsset(i);
+                if (cand != null && cand.getId() != null && cand.getId().contains("Water")) {
+                    waterFluid = cand;
+                    break;
+                }
+            }
+        }
+        if (iceId <= 0 || snowId <= 0 || gravelId <= 0 || waterFluid == null) {
+            reply.accept("Missing Arctic bay block/fluid assets");
+            return;
+        }
+        int fid = Fluid.getAssetMap().getIndex(waterFluid.getId());
+        byte maxLvl = (byte) waterFluid.getMaxFluidLevel();
+        final int gx = 1188;
+        if (placeIceSheet) {
+            int placed = 0;
+            for (int z = -1506; z <= -1408; z++) {
+                for (int x = gx - 92; x <= gx + 92; x++) {
+                    Ref<ChunkStore> sec =
+                            w.getChunkStore().getChunkSectionReferenceAtBlock(x, 113, z);
+                    FluidSection fs =
+                            sec == null || !sec.isValid()
+                                    ? null
+                                    : sec.getStore()
+                                            .getComponent(sec, FluidSection.getComponentType());
+                    if (fs != null && fs.getFluidId(x, 113, z) > 0) {
+                        BlockReleaseQueue.set(
+                                w, x, 114, z, -1, iceId, 0, 0, BlockReleaseQueue.SILENT);
+                        JoltPhysicsWorld.markDirty(w, x, 114, z);
+                        placed++;
+                    }
+                }
+            }
+            log("ARCTIC BAY ICE READY blocks=" + placed);
+            reply.accept("Arctic bay ice placed: " + placed);
+            return;
+        }
+        int fluidCells = 0, fluidPresent = 0, snowCells = 0;
+        for (int z = -1590; z <= -1406; z++) {
+            for (int x = gx - 98; x <= gx + 98; x++) {
+                double dx = x - gx;
+                double bayCurve = 0.0028 * dx * dx;
+                double shoreEdgeZ =
+                        -1501.0
+                                + bayCurve
+                                + 1.8 * Math.sin(dx * 0.085)
+                                + 1.1 * Math.cos(dx * 0.16 + 0.6);
+                double maxBayWidth = 76.0 + 5.5 * Math.sin(z * 0.07) + 3.2 * Math.cos(z * 0.13);
+                boolean inSnowBank = z <= shoreEdgeZ || Math.abs(dx) > maxBayWidth;
+                double topD = groundTop(w, x, z, 196, 100);
+                int topY = Double.isNaN(topD) ? 109 : (int) Math.floor(topD) - 1;
+                if (inSnowBank) {
+                    double distInland =
+                            z <= shoreEdgeZ ? (shoreEdgeZ - z) : (Math.abs(dx) - maxBayWidth);
+                    boolean gentleApproach =
+                            Math.abs(dx) <= 60.0 && z <= shoreEdgeZ && distInland <= 44.0;
+                    boolean treeBuffer = Math.abs(dx) <= 88.0 && distInland <= 72.0;
+                    if (gentleApproach || topY <= 116) {
+                        int targetY =
+                                distInland < 26.0
+                                        ? 114
+                                        : (distInland < 34.0
+                                                ? 115
+                                                : Math.min(Math.max(115, topY), 117));
+                        for (int y = targetY + 1; y <= Math.max(196, topY + 6); y++) {
+                            BlockReleaseQueue.set(
+                                    w, x, y, z, -1, 0, 0, 0, BlockReleaseQueue.SILENT);
+                            clearFluidAt(w, x, y, z);
+                            JoltPhysicsWorld.markDirty(w, x, y, z);
+                        }
+                        for (int y = 109; y <= targetY; y++) {
+                            clearFluidAt(w, x, y, z);
+                            BlockReleaseQueue.set(
+                                    w, x, y, z, -1, snowId, 0, 0, BlockReleaseQueue.SILENT);
+                            JoltPhysicsWorld.markDirty(w, x, y, z);
+                            snowCells++;
+                        }
+                    } else {
+                        int hillsideTop = 114;
+                        for (int y = 114; y <= Math.max(196, topY + 6); y++) {
+                            Ref<ChunkStore> sec =
+                                    w.getChunkStore().getChunkSectionReferenceAtBlock(x, y, z);
+                            BlockSection bs =
+                                    sec == null || !sec.isValid()
+                                            ? null
+                                            : sec.getStore()
+                                                    .getComponent(
+                                                            sec, BlockSection.getComponentType());
+                            if (bs == null) continue;
+                            int bid = bs.get(x, y, z);
+                            if (bid <= 0) continue;
+                            String bn = blockName(bid);
+                            boolean isTerrain =
+                                    (bn.startsWith("Rock_") || bn.startsWith("Soil_"))
+                                            && !bn.contains("Ice")
+                                            && !bn.contains("Crystal")
+                                            && !bn.contains("Brick")
+                                            && !bn.contains("Cobble")
+                                            && !bn.contains("Leaves")
+                                            && !bn.contains("Branch")
+                                            && y <= hillsideTop + 6;
+                            if (isTerrain) {
+                                hillsideTop = y;
+                            } else if (treeBuffer) {
+                                BlockReleaseQueue.set(
+                                        w, x, y, z, bid, 0, 0, 0, BlockReleaseQueue.SILENT);
+                                JoltPhysicsWorld.markDirty(w, x, y, z);
+                            }
+                        }
+                        int capSnowY = Math.min(Math.max(topY, hillsideTop), 140);
+                        for (int y = 113; y <= capSnowY; y++) {
+                            Ref<ChunkStore> sec =
+                                    w.getChunkStore().getChunkSectionReferenceAtBlock(x, y, z);
+                            BlockSection bs =
+                                    sec == null || !sec.isValid()
+                                            ? null
+                                            : sec.getStore()
+                                                    .getComponent(
+                                                            sec, BlockSection.getComponentType());
+                            if (bs == null) continue;
+                            int bid = bs.get(x, y, z);
+                            if (bid <= 0) {
+                                if (y <= hillsideTop) {
+                                    BlockReleaseQueue.set(
+                                            w, x, y, z, 0, snowId, 0, 0, BlockReleaseQueue.SILENT);
+                                    JoltPhysicsWorld.markDirty(w, x, y, z);
+                                    snowCells++;
+                                }
+                                continue;
+                            }
+                            String bn = blockName(bid);
+                            if (bn.contains("Dirt")
+                                    || bn.contains("Gravel")
+                                    || bn.contains("Shale")
+                                    || bn.contains("Mud")
+                                    || bn.contains("Stone")
+                                    || bn.contains("Rock")
+                                    || bn.contains("Brick")
+                                    || bn.contains("Cobble")) {
+                                BlockReleaseQueue.set(
+                                        w, x, y, z, bid, snowId, 0, 0, BlockReleaseQueue.SILENT);
+                                snowCells++;
+                            }
+                        }
+                    }
+                } else {
+                    double distOffshore = z - shoreEdgeZ;
+                    int targetBed = distOffshore < 2.0 ? 108 : distOffshore < 5.0 ? 105 : 103;
+                    for (int y = targetBed + 1; y <= Math.max(196, topY + 6); y++) {
+                        BlockReleaseQueue.set(w, x, y, z, -1, 0, 0, 0, BlockReleaseQueue.SILENT);
+                        if (y >= 114) clearFluidAt(w, x, y, z);
+                        JoltPhysicsWorld.markDirty(w, x, y, z);
+                    }
+                    BlockReleaseQueue.set(
+                            w, x, targetBed - 1, z, -1, gravelId, 0, 0, BlockReleaseQueue.SILENT);
+                    BlockReleaseQueue.set(
+                            w, x, targetBed, z, -1, gravelId, 0, 0, BlockReleaseQueue.SILENT);
+                    clearFluidAt(w, x, targetBed, z);
+                    JoltPhysicsWorld.markDirty(w, x, targetBed, z);
+                    for (int y = targetBed + 1; y <= 113; y++) {
+                        Ref<ChunkStore> sec =
+                                w.getChunkStore().getChunkSectionReferenceAtBlock(x, y, z);
+                        if (sec != null && sec.isValid()) {
+                            FluidSection fs =
+                                    sec.getStore()
+                                            .getComponent(sec, FluidSection.getComponentType());
+                            if (fs != null) {
+                                if (fs.getFluidId(x, y, z) == fid)
+                                    fs.setFluid(x, y, z, 0, (byte) 0);
+                                if (fs.setFluid(x, y, z, fid, maxLvl)) fluidCells++;
+                                if (fs.getFluidId(x, y, z) == fid) fluidPresent++;
+                                ChunkSection cs =
+                                        sec.getStore()
+                                                .getComponent(sec, ChunkSection.getComponentType());
+                                BlockSection bs =
+                                        sec.getStore()
+                                                .getComponent(sec, BlockSection.getComponentType());
+                                if (cs != null && bs != null)
+                                    BlockOperations.updateBlockArea(
+                                            w.getChunkStore(), cs, bs, x, y, z);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        java.util.Set<Long> skyAll = new java.util.HashSet<>(),
+                skyAnchored = new java.util.HashSet<>();
+        java.util.ArrayDeque<int[]> skyBfs = new java.util.ArrayDeque<>();
+        for (int z = -1576; z <= -1485; z++) {
+            for (int x = gx - 102; x <= gx + 102; x++) {
+                for (int y = 134; y <= 212; y++) {
+                    Ref<ChunkStore> sec =
+                            w.getChunkStore().getChunkSectionReferenceAtBlock(x, y, z);
+                    BlockSection bs =
+                            sec == null || !sec.isValid()
+                                    ? null
+                                    : sec.getStore()
+                                            .getComponent(sec, BlockSection.getComponentType());
+                    if (bs == null || bs.get(x, y, z) <= 0) continue;
+                    long k = TitanShape.key(x, y, z);
+                    skyAll.add(k);
+                    if (y == 134 && skyAnchored.add(k)) skyBfs.add(new int[] {x, y, z});
+                }
+            }
+        }
+        int[][] dirs6 = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        while (!skyBfs.isEmpty()) {
+            int[] cur = skyBfs.poll();
+            for (int[] d : dirs6) {
+                int nx = cur[0] + d[0], ny = cur[1] + d[1], nz = cur[2] + d[2];
+                long nk = TitanShape.key(nx, ny, nz);
+                if (skyAll.contains(nk) && skyAnchored.add(nk)) skyBfs.add(new int[] {nx, ny, nz});
+            }
+        }
+        int skyOrphans = 0;
+        for (long k : skyAll) {
+            if (!skyAnchored.contains(k)) {
+                int ox = TitanShape.kx(k), oy = TitanShape.ky(k), oz = TitanShape.kz(k);
+                BlockReleaseQueue.set(w, ox, oy, oz, -1, 0, 0, 0, BlockReleaseQueue.SILENT);
+                JoltPhysicsWorld.markDirty(w, ox, oy, oz);
+                skyOrphans++;
+            }
+        }
+        log(
+                "ARCTIC BAY STAGE READY fluid="
+                        + waterFluid.getId()
+                        + " fluidCells="
+                        + fluidCells
+                        + " fluidPresent="
+                        + fluidPresent
+                        + " snowCells="
+                        + snowCells
+                        + " skyOrphansCleared="
+                        + skyOrphans);
+        reply.accept("Arctic bay staged: fluidCells=" + fluidCells + " snowCells=" + snowCells);
+    }
+
+    public static void cleanPrairie(World w, Store<EntityStore> es, Consumer<String> reply) {
+        clear(s -> {});
+        BlockEntityPool.clear(w, es);
+        List<Ref<EntityStore>> stray = new ArrayList<>();
+        es.forEachChunk(
+                com.hypixel.hytale.component.query.Query.and(TransformComponent.getComponentType()),
+                (chunk, buf) -> {
+                    for (int i = 0; i < chunk.size(); i++) {
+                        Ref<EntityStore> ref = chunk.getReferenceTo(i);
+                        if (ref == null || !ref.isValid()) continue;
+                        if (es.getComponent(
+                                                ref,
+                                                com.hypixel.hytale.server.core.entity.entities
+                                                        .BlockEntity.getComponentType())
+                                        == null
+                                && es.getComponent(
+                                                ref,
+                                                com.hypixel.hytale.server.core.modules.entity.item
+                                                        .ItemComponent.getComponentType())
+                                        == null) continue;
+                        TransformComponent tc =
+                                chunk.getComponent(i, TransformComponent.getComponentType());
+                        if (tc == null) continue;
+                        Vector3d p = tc.getPosition();
+                        if (p.x >= -845 && p.x <= -635 && p.z >= 60 && p.z <= 165) stray.add(ref);
+                    }
+                });
+        for (Ref<EntityStore> ref : stray) {
+            if (ref.isValid()) es.removeEntity(ref, RemoveReason.REMOVE);
+        }
+        int grassId = BlockType.getAssetMap().getIndex("Soil_Grass_Full");
+        int dirtId = BlockType.getAssetMap().getIndex("Soil_Dirt");
+        if (grassId <= 0 || dirtId <= 0) {
+            reply.accept("Missing grass/dirt block ids");
+            return;
+        }
+        int soilGrassId = BlockType.getAssetMap().getIndex("Soil_Grass");
+        int mossId = BlockType.getAssetMap().getIndex("Rock_Stone_Mossy");
+        int plantId = BlockType.getAssetMap().getIndex("Plant_Grass");
+        int tallPlantId = BlockType.getAssetMap().getIndex("Plant_Grass_Sharp_Tall");
+        final int gy = 121;
+        int cleared = 0, resurfaced = 0;
+        StoneTerrainAdapter probe = new StoneTerrainAdapter(w);
+        for (int z = 54; z <= 174; z++) {
+            for (int x = -858; x <= -626; x++) {
+                if (probe.wet(x, 120, z) || probe.wet(x, 119, z) || probe.wet(x, 118, z)) continue;
+                boolean coreArena = x >= -838 && x <= -646 && z >= 66 && z <= 160;
+                boolean marginZone = x >= -854 && x <= -630 && z >= 56 && z <= 170;
+                if (coreArena) {
+                    for (int y = gy + 1; y <= 184; y++) {
+                        Ref<ChunkStore> sec =
+                                w.getChunkStore().getChunkSectionReferenceAtBlock(x, y, z);
+                        BlockSection bs =
+                                sec == null || !sec.isValid()
+                                        ? null
+                                        : sec.getStore()
+                                                .getComponent(sec, BlockSection.getComponentType());
+                        if (bs != null && bs.get(x, y, z) > 0) {
+                            BlockReleaseQueue.set(
+                                    w, x, y, z, -1, 0, 0, 0, BlockReleaseQueue.SILENT);
+                            JoltPhysicsWorld.markDirty(w, x, y, z);
+                            cleared++;
+                        }
+                    }
+                    for (int y = 115; y < gy; y++) {
+                        BlockReleaseQueue.set(
+                                w, x, y, z, -1, dirtId, 0, 0, BlockReleaseQueue.SILENT);
+                        JoltPhysicsWorld.markDirty(w, x, y, z);
+                    }
+                    int h = Math.floorMod(x * 73856093 ^ z * 19349663, 100);
+                    int top = grassId;
+                    if (h < 7 && soilGrassId > 0) top = soilGrassId;
+                    else if (h < 10 && mossId > 0) top = mossId;
+                    BlockReleaseQueue.set(w, x, gy, z, -1, top, 0, 0, BlockReleaseQueue.SILENT);
+                    JoltPhysicsWorld.markDirty(w, x, gy, z);
+                    if ((z < 92 || z > 138) && top != mossId && top != dirtId) {
+                        int p = Math.floorMod(x * 83492791 ^ z * 2971215, 100);
+                        int plant = p < 9 ? plantId : p < 12 ? tallPlantId : 0;
+                        if (plant > 0)
+                            BlockReleaseQueue.set(
+                                    w, x, gy + 1, z, -1, plant, 0, 0, BlockReleaseQueue.SILENT);
+                    }
+                    resurfaced++;
+                } else if (marginZone) {
+                    int naturalTop = gy;
+                    for (int y = 140; y >= 112; y--) {
+                        Ref<ChunkStore> sec =
+                                w.getChunkStore().getChunkSectionReferenceAtBlock(x, y, z);
+                        BlockSection bs =
+                                sec == null || !sec.isValid()
+                                        ? null
+                                        : sec.getStore()
+                                                .getComponent(sec, BlockSection.getComponentType());
+                        if (bs == null) continue;
+                        int bid = bs.get(x, y, z);
+                        if (bid <= 0) continue;
+                        String bn = blockName(bid);
+                        if ((bn.startsWith("Soil_Grass")
+                                        || bn.startsWith("Soil_Dirt")
+                                        || bn.startsWith("Rock_Stone"))
+                                && !bn.contains("Sandstone")
+                                && !bn.contains("Brick")) {
+                            naturalTop = y;
+                            break;
+                        }
+                    }
+                    double dEdge =
+                            Math.max(
+                                    0,
+                                    Math.max(
+                                            Math.max(-838 - x, x - (-646)),
+                                            Math.max(66 - z, z - 160)));
+                    double blend = KinematicRig.clamp(dEdge / 16.0, 0.0, 1.0);
+                    int targetY = (int) Math.round(KinematicRig.lerp(gy, naturalTop, blend));
+                    for (int y = targetY + 1; y <= 184; y++) {
+                        Ref<ChunkStore> sec =
+                                w.getChunkStore().getChunkSectionReferenceAtBlock(x, y, z);
+                        BlockSection bs =
+                                sec == null || !sec.isValid()
+                                        ? null
+                                        : sec.getStore()
+                                                .getComponent(sec, BlockSection.getComponentType());
+                        if (bs != null && bs.get(x, y, z) > 0) {
+                            BlockReleaseQueue.set(
+                                    w, x, y, z, -1, 0, 0, 0, BlockReleaseQueue.SILENT);
+                            JoltPhysicsWorld.markDirty(w, x, y, z);
+                            cleared++;
+                        }
+                    }
+                    for (int y = Math.min(naturalTop, targetY); y < targetY; y++) {
+                        BlockReleaseQueue.set(
+                                w, x, y, z, -1, dirtId, 0, 0, BlockReleaseQueue.SILENT);
+                        JoltPhysicsWorld.markDirty(w, x, y, z);
+                    }
+                    BlockReleaseQueue.set(
+                            w, x, targetY, z, -1, grassId, 0, 0, BlockReleaseQueue.SILENT);
+                    JoltPhysicsWorld.markDirty(w, x, targetY, z);
+                    resurfaced++;
+                }
+            }
+        }
+        FootstepCrushHandler.trodden.remove(w);
+        log("CLEAN PRAIRIE READY cleared=" + cleared + " resurfaced=" + resurfaced);
+        reply.accept("Clean prairie ready: cleared=" + cleared + " resurfaced=" + resurfaced);
+    }
+
+    public static void stageBridgeRavine(
+            World w, Store<EntityStore> es, Ref<EntityStore> player, Consumer<String> reply) {
+        var tr = es.getComponent(player, TransformComponent.getComponentType());
+        if (tr == null) {
+            reply.accept("No player transform");
+            return;
+        }
+        int bx = (int) Math.floor(tr.getPosition().x), bz = (int) Math.floor(tr.getPosition().z);
+        int gy0 = 121;
+        int gravelId = BlockType.getAssetMap().getIndex("Soil_Gravel");
+        int stoneId = BlockType.getAssetMap().getIndex("Rock_Stone");
+        if (gravelId <= 0 || stoneId <= 0) {
+            reply.accept("Missing gravel/stone");
+            return;
+        }
+        int carved = 0;
+        for (int dx = -10; dx <= 15; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                int x = bx + dx, z = bz + dz;
+                if (Math.abs(dz) >= 3 && Math.abs(dz) <= 10) {
+                    int depth =
+                            (Math.abs(dz) >= 4 && Math.abs(dz) <= 9 && dx >= -7 && dx <= 12)
+                                    ? 3
+                                    : 2;
+                    for (int y = gy0 - depth + 1; y <= gy0; y++) {
+                        BlockReleaseQueue.set(w, x, y, z, -1, 0, 0, 0, BlockReleaseQueue.SILENT);
+                        JoltPhysicsWorld.markDirty(w, x, y, z);
+                        carved++;
+                    }
+                    BlockReleaseQueue.set(
+                            w, x, gy0 - depth, z, -1, gravelId, 0, 0, BlockReleaseQueue.SILENT);
+                    BlockReleaseQueue.set(
+                            w, x, gy0 - depth - 1, z, -1, stoneId, 0, 0, BlockReleaseQueue.SILENT);
+                    JoltPhysicsWorld.markDirty(w, x, gy0 - depth, z);
+                } else if (Math.abs(dz) == 2 && dx >= -6 && dx <= 10) {
+                    BlockReleaseQueue.set(
+                            w, x, gy0, z, -1, stoneId, 0, 0, BlockReleaseQueue.SILENT);
+                    JoltPhysicsWorld.markDirty(w, x, gy0, z);
+                }
+            }
+        }
+        log("BRIDGE RAVINE READY at " + bx + "," + gy0 + "," + bz + " carved=" + carved);
+        reply.accept("Bridge ravine carved: " + carved);
+    }
+
+    static void clearFluidAt(World w, int x, int y, int z) {
+        Ref<ChunkStore> sec = w.getChunkStore().getChunkSectionReferenceAtBlock(x, y, z);
+        if (sec == null || !sec.isValid()) return;
+        FluidSection fs = sec.getStore().getComponent(sec, FluidSection.getComponentType());
+        if (fs != null && fs.getFluidId(x, y, z) > 0) {
+            fs.setFluid(x, y, z, 0, (byte) 0);
+            ChunkSection cs = sec.getStore().getComponent(sec, ChunkSection.getComponentType());
+            BlockSection bs = sec.getStore().getComponent(sec, BlockSection.getComponentType());
+            if (cs != null && bs != null)
+                BlockOperations.updateBlockArea(w.getChunkStore(), cs, bs, x, y, z);
+        }
     }
 
     public static void testBridge(

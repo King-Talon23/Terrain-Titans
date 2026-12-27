@@ -5,6 +5,11 @@ import static com.kingtalon23.titans.physics.TerrainFracturePlanner.*;
 
 import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.body.TitanBody;
+import com.kingtalon23.titans.shape.TitanShape;
+
+import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.Set;
 
 import javax.annotation.Nullable;
 
@@ -83,6 +88,30 @@ public final class StructuralMechanicsSolver {
             return new FailureDecision(FAIL_BREACH, 0, 0, effLever, ratio);
         }
         return new FailureDecision(FAIL_RESIST, 0, 0, effLever, ratio);
+    }
+
+    static int countFoundationPiers(Set<Long> baseFootprintXZ) {
+        if (baseFootprintXZ == null || baseFootprintXZ.isEmpty()) return 0;
+        Set<Long> visited = new HashSet<>(baseFootprintXZ.size() * 2);
+        ArrayDeque<Long> q = new ArrayDeque<>();
+        int piers = 0;
+        for (long start : baseFootprintXZ) {
+            if (!visited.add(start)) continue;
+            piers++;
+            q.add(start);
+            while (!q.isEmpty()) {
+                long cur = q.poll();
+                int cx = TitanShape.kx(cur), cz = TitanShape.kz(cur);
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        if (dx == 0 && dz == 0) continue;
+                        long nk = TitanShape.key(cx + dx, 0, cz + dz);
+                        if (baseFootprintXZ.contains(nk) && visited.add(nk)) q.add(nk);
+                    }
+                }
+            }
+        }
+        return piers;
     }
 
     static boolean shouldPancakeCrush(

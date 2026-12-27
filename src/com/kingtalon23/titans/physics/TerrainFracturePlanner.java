@@ -21,7 +21,7 @@ import java.util.Set;
 public final class TerrainFracturePlanner {
     public static final int MIN_HERO_ISLAND_BLOCKS = 12;
 
-    public static final int MAX_BFS_CELLS = 760;
+    public static final int MAX_BFS_CELLS = 2400;
 
     static final int KIND_AIR = 0, KIND_SOFT = 1, KIND_GROUND = 2, KIND_STRUCTURE = 3;
     static final int MODE_BREACH_CHUNK = 0, MODE_GRAVITY_DROP = 1, MODE_PIVOT_TOPPLE = 2;
@@ -84,6 +84,7 @@ public final class TerrainFracturePlanner {
                     break;
                 }
                 if (ak == KIND_STRUCTURE
+                        && ay <= maxGroundY + 3
                         && !brokenSet.contains(TitanShape.key(ax, ay, az))
                         && !local.containsKey(TitanShape.key(ax, ay, az))) {
                     grounded = true;
@@ -103,6 +104,7 @@ public final class TerrainFracturePlanner {
             if (cd > dist.getOrDefault(ck, Integer.MAX_VALUE)) continue;
             int[] c = local.get(ck);
             for (int[] d : dirs) {
+                if (d[1] < 0) continue;
                 int ax = c[0] + d[0], ay = c[1] + d[1], az = c[2] + d[2];
                 long ak = TitanShape.key(ax, ay, az);
                 int[] nb = local.get(ak);
@@ -121,6 +123,46 @@ public final class TerrainFracturePlanner {
         Map<Long, int[]> failed = new HashMap<>();
         for (Map.Entry<Long, int[]> e : local.entrySet()) {
             if (!dist.containsKey(e.getKey())) failed.put(e.getKey(), e.getValue());
+        }
+        int[][] horiz4 = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+        boolean pruned = true;
+        for (int pass = 0; pass < 3 && pruned; pass++) {
+            pruned = false;
+            List<Long> drop = new ArrayList<>();
+            for (Map.Entry<Long, int[]> e : local.entrySet()) {
+                long k = e.getKey();
+                if (failed.containsKey(k)) continue;
+                int[] c = e.getValue();
+                if (c[1] <= maxGroundY + 2) continue;
+                int hNb = 0, allNb = 0;
+                for (int[] d : horiz4) {
+                    long nk = TitanShape.key(c[0] + d[0], c[1], c[2] + d[2]);
+                    if ((local.containsKey(nk) && !failed.containsKey(nk))
+                            || (!local.containsKey(nk)
+                                    && !brokenSet.contains(nk)
+                                    && q.kind(c[0] + d[0], c[1], c[2] + d[2]) == KIND_STRUCTURE))
+                        hNb++;
+                }
+                for (int[] d : dirs) {
+                    long nk = TitanShape.key(c[0] + d[0], c[1] + d[1], c[2] + d[2]);
+                    if ((local.containsKey(nk) && !failed.containsKey(nk))
+                            || (!local.containsKey(nk)
+                                    && !brokenSet.contains(nk)
+                                    && q.kind(c[0] + d[0], c[1] + d[1], c[2] + d[2])
+                                            == KIND_STRUCTURE)) allNb++;
+                }
+                long upK = TitanShape.key(c[0], c[1] + 1, c[2]);
+                boolean hasAbove =
+                        (local.containsKey(upK) && !failed.containsKey(upK))
+                                || (!local.containsKey(upK)
+                                        && !brokenSet.contains(upK)
+                                        && q.kind(c[0], c[1] + 1, c[2]) == KIND_STRUCTURE);
+                if (hNb == 0 && !hasAbove && c[1] > maxGroundY + 5) drop.add(k);
+            }
+            for (long k : drop) {
+                failed.put(k, local.get(k));
+                pruned = true;
+            }
         }
         if (failed.isEmpty()) return List.of();
 
@@ -145,7 +187,47 @@ public final class TerrainFracturePlanner {
         return islands;
     }
 
+    static List<List<int[]>> extractConnectedComponents(List<int[]> island) {
+        if (island.size() <= 1) return island.isEmpty() ? List.of() : List.of(island);
+        int[][] dirs = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        Map<Long, int[]> map = new HashMap<>(island.size() * 2);
+        for (int[] c : island) map.put(TitanShape.key(c[0], c[1], c[2]), c);
+        Set<Long> seen = new HashSet<>(island.size() * 2);
+        List<List<int[]>> comps = new ArrayList<>();
+        for (int[] start : island) {
+            long sk = TitanShape.key(start[0], start[1], start[2]);
+            if (!seen.add(sk)) continue;
+            List<int[]> comp = new ArrayList<>();
+            ArrayDeque<int[]> q = new ArrayDeque<>();
+            q.add(start);
+            while (!q.isEmpty()) {
+                int[] cur = q.poll();
+                comp.add(cur);
+                for (int[] d : dirs) {
+                    long nk = TitanShape.key(cur[0] + d[0], cur[1] + d[1], cur[2] + d[2]);
+                    int[] nb = map.get(nk);
+                    if (nb != null && seen.add(nk)) q.add(nb);
+                }
+            }
+            comps.add(comp);
+        }
+        return comps;
+    }
+
     static List<List<int[]>> voronoiSplit(
+            List<int[]> island, Vector3d impactPoint, int targetChunks, long seed) {
+        List<List<int[]>> baseComps = extractConnectedComponents(island);
+        if (baseComps.size() > 1) {
+            List<List<int[]>> out = new ArrayList<>();
+            int perComp = Math.max(1, targetChunks / baseComps.size());
+            for (List<int[]> sub : baseComps)
+                out.addAll(voronoiSplitConnected(sub, impactPoint, perComp, seed ^ sub.size()));
+            return out;
+        }
+        return voronoiSplitConnected(island, impactPoint, targetChunks, seed);
+    }
+
+    static List<List<int[]>> voronoiSplitConnected(
             List<int[]> island, Vector3d impactPoint, int targetChunks, long seed) {
         if (island.size() < 28 || targetChunks <= 1) return splitElongatedSlabs(List.of(island));
         int k = Math.max(2, Math.min(6, targetChunks));
@@ -234,11 +316,101 @@ public final class TerrainFracturePlanner {
             }
         }
 
+        return mergeSkinnyOrSmallFragments(splitElongatedSlabs(mergeSkinnyOrSmallFragments(comps)));
+    }
+
+    static List<List<int[]>> splitIceFloes(
+            List<int[]> iceBlocks, Vector3d impactPoint, int targetFloes, long seed) {
+        if (iceBlocks.size() < 12 || targetFloes <= 1) return List.of(iceBlocks);
+        int k = Math.max(2, Math.min(5, targetFloes));
+        java.util.Random rng = new java.util.Random(seed);
+        List<int[]> seeds = new ArrayList<>(k);
+        int[] first = iceBlocks.get(0);
+        double bestD = 1e18;
+        for (int[] c : iceBlocks) {
+            double d = impactPoint.distanceSquared(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5);
+            if (d < bestD) {
+                bestD = d;
+                first = c;
+            }
+        }
+        seeds.add(first);
+        while (seeds.size() < k) {
+            int[] far = null;
+            double farD = -1;
+            for (int[] c : iceBlocks) {
+                double minS = 1e18;
+                for (int[] s : seeds) {
+                    double d = (c[0] - s[0]) * (c[0] - s[0]) + (c[2] - s[2]) * (c[2] - s[2]);
+                    if (d < minS) minS = d;
+                }
+                double jitter = minS * (0.85 + 0.3 * rng.nextDouble());
+                if (jitter > farD) {
+                    farD = jitter;
+                    far = c;
+                }
+            }
+            if (far == null) break;
+            seeds.add(far);
+        }
+        List<List<int[]>> buckets = new ArrayList<>(seeds.size());
+        for (int i = 0; i < seeds.size(); i++) buckets.add(new ArrayList<>());
+        for (int[] c : iceBlocks) {
+            int bestIdx = 0;
+            double bestScore = 1e18;
+            for (int i = 0; i < seeds.size(); i++) {
+                int[] s = seeds.get(i);
+                double d = Math.hypot(c[0] - s[0], c[2] - s[2]);
+                double jag =
+                        0.65 * Math.sin(c[0] * 1.19 + i * 1.9) * Math.cos(c[2] * 1.09 - i * 0.7);
+                if (d + jag < bestScore) {
+                    bestScore = d + jag;
+                    bestIdx = i;
+                }
+            }
+            buckets.get(bestIdx).add(c);
+        }
+        int[][] dirs = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        List<List<int[]>> comps = new ArrayList<>();
+        for (List<int[]> bucket : buckets) {
+            if (bucket.isEmpty()) continue;
+            Map<Long, int[]> map = new HashMap<>(bucket.size() * 2);
+            for (int[] c : bucket) map.put(TitanShape.key(c[0], c[1], c[2]), c);
+            Set<Long> seen = new HashSet<>(bucket.size() * 2);
+            for (int[] start : bucket) {
+                long sk = TitanShape.key(start[0], start[1], start[2]);
+                if (!seen.add(sk)) continue;
+                List<int[]> comp = new ArrayList<>();
+                ArrayDeque<int[]> q = new ArrayDeque<>();
+                q.add(start);
+                while (!q.isEmpty()) {
+                    int[] cur = q.poll();
+                    comp.add(cur);
+                    for (int[] d : dirs) {
+                        long nk = TitanShape.key(cur[0] + d[0], cur[1] + d[1], cur[2] + d[2]);
+                        int[] nb = map.get(nk);
+                        if (nb != null && seen.add(nk)) q.add(nb);
+                    }
+                }
+                comps.add(comp);
+            }
+        }
+        if (comps.size() <= 1) return comps;
         comps.sort((a, b) -> Integer.compare(b.size(), a.size()));
         List<List<int[]>> major = new ArrayList<>();
         List<List<int[]>> minor = new ArrayList<>();
+        int minPlate = Math.max(6, iceBlocks.size() / (k * 2 + 1));
         for (List<int[]> c : comps) {
-            if (c.size() >= MIN_HERO_ISLAND_BLOCKS || major.isEmpty()) major.add(c);
+            int minX = Integer.MAX_VALUE, minZ = minX, maxX = Integer.MIN_VALUE, maxZ = maxX;
+            for (int[] v : c) {
+                minX = Math.min(minX, v[0]);
+                maxX = Math.max(maxX, v[0]);
+                minZ = Math.min(minZ, v[2]);
+                maxZ = Math.max(maxZ, v[2]);
+            }
+            int spanX = maxX - minX + 1, spanZ = maxZ - minZ + 1;
+            boolean compactPlate = c.size() >= minPlate && spanX >= 2 && spanZ >= 2;
+            if (compactPlate || major.isEmpty()) major.add(new ArrayList<>(c));
             else minor.add(c);
         }
         for (List<int[]> m : minor) {
@@ -246,6 +418,142 @@ public final class TerrainFracturePlanner {
             List<int[]> bestHost = major.get(0);
             double bestDist = 1e18;
             for (List<int[]> host : major) {
+                for (int[] hc : host) {
+                    double d =
+                            (hc[0] - sample[0]) * (hc[0] - sample[0])
+                                    + (hc[2] - sample[2]) * (hc[2] - sample[2]);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        bestHost = host;
+                    }
+                }
+            }
+            bestHost.addAll(m);
+        }
+        return major;
+    }
+
+    static List<int[]> raftIceFloeTo3D(List<int[]> flatFloe) {
+        int n = flatFloe.size();
+        if (n < 8) return flatFloe;
+        double cx = 0, cz = 0;
+        int baseY = Integer.MAX_VALUE;
+        Set<Long> origXZ = new HashSet<>(n * 2);
+        for (int[] c : flatFloe) {
+            cx += c[0];
+            cz += c[2];
+            if (c[1] < baseY) baseY = c[1];
+            origXZ.add(TitanShape.key(c[0], 0, c[2]));
+        }
+        cx /= n;
+        cz /= n;
+        int targetBase = Math.max(9, (int) Math.ceil(n * 0.54));
+        int seedX = (int) Math.round(cx), seedZ = (int) Math.round(cz);
+        double bestSeedD = 1e18;
+        for (int[] c : flatFloe) {
+            double d = (c[0] - cx) * (c[0] - cx) + (c[2] - cz) * (c[2] - cz);
+            if (d < bestSeedD) {
+                bestSeedD = d;
+                seedX = c[0];
+                seedZ = c[2];
+            }
+        }
+        final double fcx = cx, fcz = cz;
+        java.util.PriorityQueue<int[]> pq =
+                new java.util.PriorityQueue<>(
+                        java.util.Comparator.comparingDouble(a -> {
+                            double dist = Math.hypot(a[0] - fcx, a[1] - fcz);
+                            double jag = 0.40 * Math.sin(a[0] * 1.31 + a[1] * 0.89);
+                            double penalty =
+                                    origXZ.contains(TitanShape.key(a[0], 0, a[1])) ? 0.0 : 1.75;
+                            return dist + jag + penalty;
+                        }));
+        Set<Long> visitedXZ = new HashSet<>(targetBase * 4);
+        List<int[]> baseCols = new ArrayList<>(targetBase);
+        visitedXZ.add(TitanShape.key(seedX, 0, seedZ));
+        pq.add(new int[] {seedX, seedZ});
+        int[][] dirs4 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        while (!pq.isEmpty() && baseCols.size() < targetBase) {
+            int[] cur = pq.poll();
+            baseCols.add(cur);
+            for (int[] d : dirs4) {
+                int nx = cur[0] + d[0], nz = cur[1] + d[1];
+                if (visitedXZ.add(TitanShape.key(nx, 0, nz))) pq.add(new int[] {nx, nz});
+            }
+        }
+        List<int[]> out = new ArrayList<>(n);
+        int bCount = baseCols.size();
+        for (int i = 0; i < n; i++) {
+            int layer = i / bCount;
+            int[] col = baseCols.get(i % bCount);
+            out.add(new int[] {col[0], baseY + layer, col[1], flatFloe.get(i)[3]});
+        }
+        return out;
+    }
+
+    static boolean isSkinnySliver(List<int[]> comp) {
+        if (comp.size() < MIN_HERO_ISLAND_BLOCKS) return true;
+        int minX = Integer.MAX_VALUE, minY = minX, minZ = minX;
+        int maxX = Integer.MIN_VALUE, maxY = maxX, maxZ = maxX;
+        Set<Long> keys = new HashSet<>(comp.size() * 2);
+        for (int[] c : comp) {
+            minX = Math.min(minX, c[0]);
+            maxX = Math.max(maxX, c[0]);
+            minY = Math.min(minY, c[1]);
+            maxY = Math.max(maxY, c[1]);
+            minZ = Math.min(minZ, c[2]);
+            maxZ = Math.max(maxZ, c[2]);
+            keys.add(TitanShape.key(c[0], c[1], c[2]));
+        }
+        int sx = maxX - minX + 1, sy = maxY - minY + 1, sz = maxZ - minZ + 1;
+        int thinAxes = (sx == 1 ? 1 : 0) + (sy == 1 ? 1 : 0) + (sz == 1 ? 1 : 0);
+        if (thinAxes >= 2) return true;
+        int minSpan = Math.min(sx, Math.min(sy, sz));
+        int maxSpan = Math.max(sx, Math.max(sy, sz));
+        int midSpan = sx + sy + sz - minSpan - maxSpan;
+        if (minSpan == 1 && maxSpan >= 5 && midSpan <= 2) return true;
+        int[][] dirs = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        int bulkyVoxels = 0;
+        for (int[] c : comp) {
+            int adj = 0;
+            for (int[] d : dirs)
+                if (keys.contains(TitanShape.key(c[0] + d[0], c[1] + d[1], c[2] + d[2]))) adj++;
+            if (adj >= 3) bulkyVoxels++;
+        }
+        return bulkyVoxels < comp.size() * 0.45;
+    }
+
+    static boolean areSixAdjacent(List<int[]> a, List<int[]> b) {
+        if (a.isEmpty() || b.isEmpty()) return false;
+        Set<Long> setB = new HashSet<>(b.size() * 2);
+        for (int[] v : b) setB.add(TitanShape.key(v[0], v[1], v[2]));
+        int[][] dirs = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        for (int[] u : a) {
+            for (int[] d : dirs) {
+                if (setB.contains(TitanShape.key(u[0] + d[0], u[1] + d[1], u[2] + d[2])))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    static List<List<int[]>> mergeSkinnyOrSmallFragments(List<List<int[]>> comps) {
+        if (comps.size() <= 1) return comps;
+        comps.sort((a, b) -> Integer.compare(b.size(), a.size()));
+        List<List<int[]>> major = new ArrayList<>();
+        List<List<int[]>> minor = new ArrayList<>();
+        for (List<int[]> c : comps) {
+            if ((!isSkinnySliver(c) && c.size() >= MIN_HERO_ISLAND_BLOCKS) || major.isEmpty())
+                major.add(new ArrayList<>(c));
+            else minor.add(c);
+        }
+        List<List<int[]>> unmerged = new ArrayList<>();
+        for (List<int[]> m : minor) {
+            int[] sample = m.get(0);
+            List<int[]> bestHost = null;
+            double bestDist = 1e18;
+            for (List<int[]> host : major) {
+                if (!areSixAdjacent(m, host)) continue;
                 for (int[] hc : host) {
                     double d =
                             (hc[0] - sample[0]) * (hc[0] - sample[0])
@@ -257,17 +565,20 @@ public final class TerrainFracturePlanner {
                     }
                 }
             }
-            bestHost.addAll(m);
+            if (bestHost != null) bestHost.addAll(m);
+            else unmerged.add(m);
         }
-        return splitElongatedSlabs(major);
+        major.addAll(unmerged);
+        return major;
     }
 
     static List<List<int[]>> splitElongatedSlabs(List<List<int[]>> chunks) {
+        int cap = chunks.size() >= 5 ? 10 : Math.max(4, chunks.size() + 1);
         List<List<int[]>> out = new ArrayList<>(chunks.size());
         ArrayDeque<List<int[]>> q = new ArrayDeque<>(chunks);
         while (!q.isEmpty()) {
             List<int[]> c = q.poll();
-            if (c.size() < 24 || out.size() + q.size() >= 6) {
+            if (c.size() < 24 || out.size() + q.size() >= cap) {
                 out.add(c);
                 continue;
             }
@@ -284,7 +595,7 @@ public final class TerrainFracturePlanner {
             int sx = maxX - minX + 1, sy = maxY - minY + 1, sz = maxZ - minZ + 1;
             int hi = Math.max(sx, Math.max(sy, sz));
             int lo = Math.max(1, Math.min(sx, Math.min(sy, sz)));
-            if (hi < 7 || (double) hi / lo < 2.8) {
+            if (c.size() <= 92 && (hi < 7 || (double) hi / lo < 2.75)) {
                 out.add(c);
                 continue;
             }
@@ -292,12 +603,19 @@ public final class TerrainFracturePlanner {
             int mid = (axis == 0 ? (minX + maxX) : axis == 1 ? (minY + maxY) : (minZ + maxZ)) / 2;
             List<int[]> a = new ArrayList<>(), b = new ArrayList<>();
             for (int[] v : c) {
-                if (v[axis] <= mid) a.add(v);
+                int jag =
+                        (int)
+                                Math.round(
+                                        0.65
+                                                * Math.sin(
+                                                        v[(axis + 1) % 3] * 1.37
+                                                                + v[(axis + 2) % 3] * 0.91));
+                if (v[axis] <= mid + jag) a.add(v);
                 else b.add(v);
             }
             if (a.size() >= MIN_HERO_ISLAND_BLOCKS && b.size() >= MIN_HERO_ISLAND_BLOCKS) {
-                q.add(a);
-                q.add(b);
+                q.addAll(extractConnectedComponents(a));
+                q.addAll(extractConnectedComponents(b));
             } else {
                 out.add(c);
             }

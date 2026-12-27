@@ -438,7 +438,11 @@ public final class TitanCombatController {
     String style() {
         Foe t =
                 waitAt != null
-                        ? Foe.guess(waitAt)
+                        ? Foe.guess(
+                                new Vector3d(
+                                        waitAt.x,
+                                        Double.isNaN(waitAt.y) ? k.groundY() : waitAt.y,
+                                        waitAt.z))
                         : target(foes(w.getEntityStore().getStore()), true, 9e9);
         double
                 d =
@@ -702,7 +706,11 @@ public final class TitanCombatController {
         if (waiting != null) {
             Foe t =
                     waitAt != null
-                            ? Foe.guess(new Vector3d(waitAt.x, k.groundY(), waitAt.z))
+                            ? Foe.guess(
+                                    new Vector3d(
+                                            waitAt.x,
+                                            Double.isNaN(waitAt.y) ? k.groundY() : waitAt.y,
+                                            waitAt.z))
                             : target(all, true, 9e9);
             if (made) {
                 waitMade(all, t, dt);
@@ -726,6 +734,9 @@ public final class TitanCombatController {
             return;
         }
         if (reachesForWound()) return;
+        if (root.corrupted && SleepingTitanManager.clock % 6 == 0) {
+            SafeExecutor.on(w, () -> TitanTamingManager.tickVoidBeacons(w, es, root, s));
+        }
         if (!fights) {
             if (!getsOff(all, dt) && !goesToBed(all, dt) && !feints(all)) life.tick(dt);
             return;
@@ -737,15 +748,6 @@ public final class TitanCombatController {
         }
         boolean hollowsHunt = root.corrupted && HollowsEventManager.isFinalHunt(w);
         double range = hollowsHunt ? 9999 : MoveLibrary.rule("brain", "range", 80) * Math.max(1, s);
-        if (root.corrupted && SleepingTitanManager.clock % 14 == 0) {
-            Vector3d vp =
-                    new Vector3d(k.centre())
-                            .add(
-                                    (TitanEngine.rng.nextDouble() - 0.5) * 14 * s,
-                                    (0.3 + TitanEngine.rng.nextDouble() * 0.7) * k.shape.height,
-                                    (TitanEngine.rng.nextDouble() - 0.5) * 14 * s);
-            SafeExecutor.on(w, () -> SleepingTitanManager.dust(es, "voidMotes", vp, Math.sqrt(s)));
-        }
         Foe t = brain || hollowsHunt ? null : known(all, mind.about);
         if (t == null && (brain || hollowsHunt))
             t =
@@ -920,21 +922,44 @@ public final class TitanCombatController {
     void hunts(Store<EntityStore> es, List<Foe> all, double dt, boolean fights) {
         ways.keySet().removeIf(p -> all.stream().noneMatch(f -> f.who() == p));
         if (waiting != null) {
-            Foe t = target(all, true, 9e9);
+            Foe t =
+                    waitAt != null
+                            ? Foe.guess(
+                                    new Vector3d(
+                                            waitAt.x,
+                                            Double.isNaN(waitAt.y) ? k.groundY() : waitAt.y,
+                                            waitAt.z))
+                            : target(all, true, 9e9);
             MoveLibrary.Move m = k.moves().get(waiting);
-            if (t == null || (waitingFor -= dt) < 0) {
+            if (t == null || m == null || (waitingFor -= dt) < 0) {
+                waitAt = null;
                 notStarted(
                         t == null
                                 ? "nobody here"
                                 : "it never got the chance: "
                                         + life.now
                                         + ", "
-                                        + (k.cannot(m) != null ? k.cannot(m) : k.stance()));
+                                        + (m != null && k.cannot(m) != null
+                                                ? k.cannot(m)
+                                                : k.stance()));
                 return;
             }
-            if (hunt.told(m, t.pos(), moves(t, dt), dt)) {
+            boolean explicitAirOrder =
+                    waitAt != null
+                            && k instanceof FlyingBody fl
+                            && fl.flies()
+                            && !fl.leaving()
+                            && m.with("flies", 0) > 0
+                            && k.cannot(m) == null
+                            && (fl.centre().y - t.pos().y) > 10 * s
+                            && Math.hypot(t.pos().x - fl.centre().x, t.pos().z - fl.centre().z)
+                                    > 16 * s;
+            if (explicitAirOrder || hunt.told(m, t.pos(), moves(t, dt), dt)) {
+                Vector3d spot = waitAt;
                 waiting = null;
+                waitAt = null;
                 started(m.name);
+                playAt = spot;
                 start(m, t, false);
             }
             return;
@@ -3288,7 +3313,11 @@ public final class TitanCombatController {
         if (a.aborted()) return;
         Foe t =
                 playAt != null
-                        ? Foe.guess(new Vector3d(playAt.x, k.groundY(), playAt.z))
+                        ? Foe.guess(
+                                new Vector3d(
+                                        playAt.x,
+                                        Double.isNaN(playAt.y) ? k.groundY() : playAt.y,
+                                        playAt.z))
                         : blind || quiet
                                 ? null
                                 : hurts && !brain && known(all, mind.about) != null
@@ -3374,7 +3403,7 @@ public final class TitanCombatController {
             SafeExecutor.on(
                     w,
                     () -> {
-                        if (at.y <= k.groundY() + 18.0 * s)
+                        if (at.y <= k.groundY() + 3.5 * s)
                             TerrainImpactHandler.gougeGround(
                                     w,
                                     root,
@@ -3656,7 +3685,11 @@ public final class TitanCombatController {
             if (k.moves().containsKey(mv) && k.cannot(k.moves().get(mv)) == null) {
                 Foe t =
                         spot != null
-                                ? Foe.guess(new Vector3d(spot.x, k.groundY(), spot.z))
+                                ? Foe.guess(
+                                        new Vector3d(
+                                                spot.x,
+                                                Double.isNaN(spot.y) ? k.groundY() : spot.y,
+                                                spot.z))
                                 : target(foes(w.getEntityStore().getStore()), true, 9e9);
                 if (t != null) {
                     playAt = spot;

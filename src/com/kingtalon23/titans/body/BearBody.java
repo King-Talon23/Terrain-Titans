@@ -1060,9 +1060,8 @@ public final class BearBody extends TitanBody {
                 turn *= Math.exp(-3 * dt);
             }
             if (!asleep() && !dying && recoilTimer > 0) {
-                double rf = recoilDtFactor(dt);
-                if (recoilTimer > 0.05 && v > 0) v = 0;
-                else v *= rf;
+                if (knockVel.lengthSquared() > 0.25 && recoilTimer > 0.05 && v > 0) v = 0;
+                else v *= 0.88;
             }
             boolean isSloth = shape.kind == TitanSpecies.SLOTH;
             double hipH =
@@ -1086,7 +1085,7 @@ public final class BearBody extends TitanBody {
                                 GroundPhysics.wallBase(world, pos, hipH, floor),
                                 3.0 * s,
                                 hipH + 10 * s,
-                                !isSloth && heavyCrusher(),
+                                !isSloth && structureCrusher(),
                                 rock,
                                 isSloth ? null : clear);
                 pos.x += wr.dx();
@@ -1097,7 +1096,7 @@ public final class BearBody extends TitanBody {
             if (!asleep() && !dying) {
                 double px0 = pos.x, pz0 = pos.z;
                 if (drainKnockback(dt, pos)) {
-                    double kdx = (pos.x - px0) * 0.85, kdz = (pos.z - pz0) * 0.85;
+                    double kdx = (pos.x - px0) * 0.45, kdz = (pos.z - pz0) * 0.45;
                     for (int i = 0; i < 4; i++)
                         if (leg[i] != null && leg[i].alive() && !leg[i].swinging) {
                             leg[i].at.x += kdx;
@@ -1108,9 +1107,11 @@ public final class BearBody extends TitanBody {
             }
             floor = KinematicRig.lerp(floor, ground(), 1 - Math.exp(-6 * dt));
             boolean can = !lame && !asleep() && !dying && !phys.falling() && !phys.stunned();
+            double stepMul = (knockVel.lengthSquared() > 0.25) ? 0.50 : 1.0;
             double
                     step =
                             stepSeconds()
+                                    * stepMul
                                     * (isSloth
                                             ? 2.55
                                             : (shape.kind == TitanSpecies.HEDGEHOG
@@ -1119,7 +1120,13 @@ public final class BearBody extends TitanBody {
                                                     ? 0.60
                                                     : 1.0)),
                     most = Math.toRadians(n("turn", 9)) / q;
-            boolean holds = act != null && act.holdsFeet();
+            boolean anySwinging = false;
+            for (int i = 0; i < 4; i++)
+                if (leg[i] != null && leg[i].alive() && leg[i].swinging) {
+                    anySwinging = true;
+                    break;
+                }
+            boolean holds = act != null && act.holdsFeet() && !anySwinging;
             if (gallop < 0.5)
                 gait.feet(
                         dt,

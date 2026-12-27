@@ -154,7 +154,7 @@ public final class TerrainImpactHandler {
         boolean asked, known;
         final Vector3d pos = new Vector3d();
         final Quaterniond rot = new Quaterniond();
-        double far, bend;
+        double far, bend, liftX, liftZ;
     }
 
     static final Map<TitanPart, Feel> feels = new WeakHashMap<>();
@@ -195,51 +195,136 @@ public final class TerrainImpactHandler {
     }
 
     public static void avoid(TitanPart part, double dt) {
-        Feel f = feels.get(part);
-        if (f == null || f.skin == null || f.skin.length < 3) return;
-        TitanBody body = TitanEngine.root(part).walker;
+        if (part.parent == null || part.sole != null) return;
+        TitanPart root = TitanEngine.root(part);
+        TitanBody body = root.walker;
         if (body == null || body.rock == null || body.asleep()) return;
         String n = part.name.substring(part.name.lastIndexOf('.') + 1);
-        if (!(n.startsWith("tail")
-                || n.startsWith("head")
-                || n.startsWith("arm")
-                || n.startsWith("antler")
-                || n.startsWith("claw")
-                || n.startsWith("trunk"))) return;
+        if (n.endsWith("_foot")
+                || (n.startsWith("leg_") && (n.endsWith("_lower") || n.endsWith("_upper")))) return;
+        Feel f = feels.computeIfAbsent(part, k -> new Feel());
         int[] shell = f.skin;
+        if (shell == null) {
+            if (!f.asked && !part.blocks.isEmpty()) {
+                f.asked = true;
+                List<TitanPart.Cell> of = part.blocks;
+                long seed = TitanEngine.rng.nextLong();
+                CompletableFuture.runAsync(() ->
+                                f.skin =
+                                        skin(
+                                                of,
+                                                1200,
+                                                TitanEngine::isSolid,
+                                                new java.util.Random(seed)))
+                        .exceptionally(e -> {
+                            f.skin = new int[0];
+                            return null;
+                        });
+            }
+            return;
+        }
+        if (shell.length < 3) return;
+        TitanAttack strike = root.fight == null ? null : root.fight.strikes();
+        boolean strikingWithPart = strike != null && strike.uses(part.name);
         double best = 0;
         int cost = Integer.MAX_VALUE;
         Vector3d pt = new Vector3d();
         Quaterniond trial = new Quaterniond();
-        for (int i = 0; i < 5; i++) {
-            double angle = (i % 2 == 0 ? -1 : 1) * ((i + 1) / 2) * 0.28;
-            trial.set(part.rot).rotateY(angle);
-            int hits = 0;
-            for (int j = 0; j < shell.length; j += 3 * Math.max(1, shell.length / 72)) {
-                trial.transform(
+        int step = 3 * Math.max(1, shell.length / 72);
+        if (!strikingWithPart) {
+            for (int i = 0; i < 5; i++) {
+                double angle = (i % 2 == 0 ? -1 : 1) * ((i + 1) / 2) * 0.28;
+                trial.set(part.rot).rotateY(angle);
+                int hits = 0;
+                for (int j = 0; j < shell.length; j += step) {
+                    trial.transform(
+                                    pt.set(shell[j] + 0.5, shell[j + 1] + 0.5, shell[j + 2] + 0.5)
+                                            .sub(part.pivot))
+                            .add(part.pos);
+                    int x = (int) Math.floor(pt.x),
+                            y = (int) Math.floor(pt.y),
+                            z = (int) Math.floor(pt.z);
+                    if (!body.rock.obstacle(x, y, z)) continue;
+                    hits++;
+                    double dx = pt.x - part.pos.x, dz = pt.z - part.pos.z;
+                    if (i == 0
+                            && body.heavyCrusher()
+                            && dx * dx + dz * dz > 1
+                            && y > body.groundY() + 1
+                            && body.rock.at(x, y + 5, z) == 0) body.rock.push(x, y, z, dx, dz);
+                }
+                if (hits < cost) {
+                    cost = hits;
+                    best = angle;
+                }
+                if (cost == 0) break;
+            }
+        }
+        f.bend += KinematicRig.clamp(best - f.bend, -dt * 2.5, dt * 2.5);
+        part.rot.rotateY(f.bend);
+
+        double bestX = 0, bestZ = 0;
+        if (!strikingWithPart) {
+            boolean lowHangingArm = body.upright() && part.name.contains(".arm_");
+            int armMargin = lowHangingArm ? 1 : 0;
+            int maxGroundY = (int) Math.ceil(body.groundY() + 3.0 * body.scale) + armMargin;
+            int baseGroundHits = 0;
+            for (int j = 0; j < shell.length; j += step) {
+                part.rot
+                        .transform(
                                 pt.set(shell[j] + 0.5, shell[j + 1] + 0.5, shell[j + 2] + 0.5)
                                         .sub(part.pivot))
                         .add(part.pos);
                 int x = (int) Math.floor(pt.x),
-                        y = (int) Math.floor(pt.y),
+                        y = (int) Math.floor(pt.y) - armMargin,
                         z = (int) Math.floor(pt.z);
-                if (!body.rock.obstacle(x, y, z)) continue;
-                hits++;
-                double dx = pt.x - part.pos.x, dz = pt.z - part.pos.z;
-                if (i == 0
-                        && body.heavyCrusher()
-                        && dx * dx + dz * dz > 1
-                        && y > body.groundY() + 1
-                        && body.rock.at(x, y + 5, z) == 0) body.rock.push(x, y, z, dx, dz);
+                if (y <= maxGroundY && body.rock.at(x, y, z) == 1 && body.rock.at(x, y + 2, z) == 0)
+                    baseGroundHits++;
             }
-            if (hits < cost) {
-                cost = hits;
-                best = angle;
+            if (baseGroundHits > 0) {
+                int bestG = baseGroundHits;
+                double[][] candidates = {
+                    {-0.22, 0},
+                    {0.22, 0},
+                    {-0.42, 0},
+                    {0.42, 0},
+                    {0, -0.22},
+                    {0, 0.22},
+                    {0, -0.42},
+                    {0, 0.42}
+                };
+                for (double[] cand : candidates) {
+                    trial.set(part.rot).rotateX(cand[0]).rotateZ(cand[1]);
+                    int gHits = 0;
+                    for (int j = 0; j < shell.length; j += step) {
+                        trial.transform(
+                                        pt.set(
+                                                        shell[j] + 0.5,
+                                                        shell[j + 1] + 0.5,
+                                                        shell[j + 2] + 0.5)
+                                                .sub(part.pivot))
+                                .add(part.pos);
+                        int x = (int) Math.floor(pt.x),
+                                y = (int) Math.floor(pt.y) - armMargin,
+                                z = (int) Math.floor(pt.z);
+                        if (y <= maxGroundY
+                                && body.rock.at(x, y, z) == 1
+                                && body.rock.at(x, y + 2, z) == 0) gHits++;
+                    }
+                    if (gHits < bestG) {
+                        bestG = gHits;
+                        bestX = cand[0];
+                        bestZ = cand[1];
+                        if (bestG == 0) break;
+                    }
+                }
             }
-            if (cost == 0) break;
         }
-        f.bend += KinematicRig.clamp(best - f.bend, -dt * 2.5, dt * 2.5);
-        part.rot.rotateY(f.bend);
+        f.liftX += KinematicRig.clamp(bestX - f.liftX, -dt * 3.2, dt * 3.2);
+        f.liftZ += KinematicRig.clamp(bestZ - f.liftZ, -dt * 3.2, dt * 3.2);
+        if (Math.abs(f.liftX) > 1e-4 || Math.abs(f.liftZ) > 1e-4) {
+            part.rot.rotateX(f.liftX).rotateZ(f.liftZ);
+        }
     }
 
     static void tick(World w) {
@@ -352,13 +437,28 @@ public final class TerrainImpactHandler {
                 double u =
                         uses
                                 ? (fast > 1.2 ? 1.0 - (i % 3) * 0.45 : 1.0)
-                                : 1.0 + Math.min(lead, most / fast) * TitanEngine.rng.nextDouble();
+                                : 1.0
+                                        + Math.min(0.45, (0.30 * q) / Math.max(0.06, fast))
+                                                * TitanEngine.rng.nextDouble();
                 b.fma(u, v);
                 int x = (int) Math.floor(b.x), y = (int) Math.floor(b.y), z = (int) Math.floor(b.z);
                 if (!eye.at(x, y, z)) continue;
                 int id = eye.blocks.get(x, y, z), sort = sort(id);
                 if (sort == NONE) continue;
+                if (!falls && sort == MADE) continue;
+                String hitName = TitanEngine.blockName(id);
+                if (!falls
+                        && (hitName.contains("Sandstone")
+                                || hitName.contains("Brick")
+                                || hitName.contains("Plank"))) continue;
+                if (k != null
+                        && k.rock != null
+                        && BreakMaterial.of(id) == BreakMaterial.ICE
+                        && (k.rock.wet(x, y - 1, z) || k.rock.wet(x, y - 2, z))) continue;
                 boolean blow = falls || strike != null && (uses || fast > 0.5 * q);
+                if (!blow
+                        && (hitName.contains("Snow") || BreakMaterial.of(id) == BreakMaterial.SNOW))
+                    continue;
                 double impactForce =
                         FootstepCrushHandler.impactForce(root, k, root.className, fast * 30.0);
                 if (!blow && k.shape != null && k.shape.kind == TitanSpecies.SLOTH) continue;

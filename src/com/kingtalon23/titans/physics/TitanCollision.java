@@ -1,34 +1,25 @@
 package com.kingtalon23.titans.physics;
 
-import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
-import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType;
 import com.hypixel.hytale.server.core.universe.world.World;
-import com.hypixel.hytale.server.core.universe.world.chunk.BlockOperations;
-import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.kingtalon23.titans.body.BipedalWalker;
 import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.body.TitanBody;
-import com.kingtalon23.titans.core.SafeExecutor;
 import com.kingtalon23.titans.core.TitanEngine;
 import com.kingtalon23.titans.core.TitanPart;
 import com.kingtalon23.titans.core.TitanPart.Cell;
 import com.kingtalon23.titans.core.TitanPart.State;
-import com.kingtalon23.titans.shape.TitanShape;
 import com.kingtalon23.titans.wake.SleepingTitanManager;
 
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
-import org.joml.Vector3i;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.WeakHashMap;
 
 public final class TitanCollision {
@@ -260,24 +251,20 @@ public final class TitanCollision {
                 if (hitCount == 0) continue;
 
                 Vector3d hitAt = new Vector3d(hitSum).div(hitCount);
-                double rawOverlap = Math.max(0.25, maxProj - minProj);
-                double sepStep = KinematicRig.clamp(rawOverlap * 1.35 + 2.8, 3.2, 8.0);
-                double dtA = hitPartA.poseInterval > 1e-4 ? hitPartA.poseInterval : 1.0 / 30.0;
-                double dtB = hitPartB.poseInterval > 1e-4 ? hitPartB.poseInterval : 1.0 / 30.0;
-                double partVxA = (hitPartA.pos.x - hitPartA.previousPos.x) / dtA;
-                double partVzA = (hitPartA.pos.z - hitPartA.previousPos.z) / dtA;
-                double partVxB = (hitPartB.pos.x - hitPartB.previousPos.x) / dtB;
-                double partVzB = (hitPartB.pos.z - hitPartB.previousPos.z) / dtB;
+                double rawOverlap = Math.max(0.20, maxProj - minProj);
+                double sepStep = KinematicRig.clamp(rawOverlap * 0.90 + 1.25, 1.35, 3.8);
+                Vector3d surfVelA = surfaceVelocity(hitPartA, hitAt);
+                Vector3d surfVelB = surfaceVelocity(hitPartB, hitAt);
                 Vector3d effVelA =
                         new Vector3d(
-                                Math.abs(partVxA) > Math.abs(a.vel.x) ? partVxA : a.vel.x,
+                                Math.abs(surfVelA.x) > Math.abs(a.vel.x) ? surfVelA.x : a.vel.x,
                                 0.0,
-                                Math.abs(partVzA) > Math.abs(a.vel.z) ? partVzA : a.vel.z);
+                                Math.abs(surfVelA.z) > Math.abs(a.vel.z) ? surfVelA.z : a.vel.z);
                 Vector3d effVelB =
                         new Vector3d(
-                                Math.abs(partVxB) > Math.abs(b.vel.x) ? partVxB : b.vel.x,
+                                Math.abs(surfVelB.x) > Math.abs(b.vel.x) ? surfVelB.x : b.vel.x,
                                 0.0,
-                                Math.abs(partVzB) > Math.abs(b.vel.z) ? partVzB : b.vel.z);
+                                Math.abs(surfVelB.z) > Math.abs(b.vel.z) ? surfVelB.z : b.vel.z);
                 double rawClosing = (effVelA.x - effVelB.x) * nx + (effVelA.z - effVelB.z) * nz;
 
                 String pairKey =
@@ -292,42 +279,6 @@ public final class TitanCollision {
                                 a.mass, b.mass, a.root.pos, b.root.pos, effVelA, effVelB, sepStep);
                 if (freshClash && rawClosing > 0.45) {
                     cooldowns.put(pairKey, now);
-                    boolean aHeavier = a.mass > b.mass * 1.10;
-                    boolean bHeavier = b.mass > a.mass * 1.10;
-                    double scaleA = aHeavier ? 0.0 : 4.2;
-                    double scaleB = bHeavier ? 0.0 : 4.2;
-                    Vector3d dvA = new Vector3d(res.dvA()).mul(scaleA);
-                    Vector3d dvB = new Vector3d(res.dvB()).mul(scaleB);
-                    double staggerA =
-                            aHeavier ? 0.65 : KinematicRig.clamp(dvA.length() * 0.08, 1.35, 2.00);
-                    double staggerB =
-                            bHeavier ? 0.65 : KinematicRig.clamp(dvB.length() * 0.08, 1.35, 2.00);
-                    Vector3d sepA =
-                            aHeavier
-                                    ? new Vector3d(res.sepA()).mul(0.05)
-                                    : new Vector3d(res.sepA()).mul(1.45);
-                    Vector3d sepB =
-                            bHeavier
-                                    ? new Vector3d(res.sepB()).mul(0.05)
-                                    : new Vector3d(res.sepB()).mul(1.45);
-                    a.root.walker.applyCollisionImpulse(sepA, dvA, staggerA);
-                    b.root.walker.applyCollisionImpulse(sepB, dvB, staggerB);
-                    if (res.clashImpulse() >= 12.0) {
-                        a.root.walker.sprint = false;
-                        b.root.walker.sprint = false;
-                    }
-                    if (res.clashImpulse() >= 10.0) {
-                        double strA =
-                                aHeavier
-                                        ? 0.03
-                                        : KinematicRig.clamp(dvA.length() / 40.0, 0.06, 0.09);
-                        double strB =
-                                bHeavier
-                                        ? 0.03
-                                        : KinematicRig.clamp(dvB.length() / 40.0, 0.06, 0.09);
-                        triggerReflex(a.root.walker, -nx, -nz, hitPartA.name, strA);
-                        triggerReflex(b.root.walker, nx, nz, hitPartB.name, strB);
-                    }
                     Store<EntityStore> es = w.getEntityStore().getStore();
                     String matName =
                             sampleBlockId > 0 ? TitanEngine.blockName(sampleBlockId) : null;
@@ -337,12 +288,47 @@ public final class TitanCollision {
                                                     == DebrisSnapshotManager.WOOD
                                     ? "splinters"
                                     : "tear";
-                    SleepingTitanManager.dust(es, dustKind, hitAt, 2.4, matName);
+                    SleepingTitanManager.dust(es, dustKind, hitAt, 1.8, matName);
                     SleepingTitanManager.hear(
                             es,
                             res.clashImpulse() >= HEAVY_CLASH_IMPULSE ? "crash" : "thud",
                             hitAt,
                             res.clashImpulse() >= HEAVY_CLASH_IMPULSE ? 0.8 : 1.0);
+
+                    boolean aHeavier = a.mass > b.mass * 1.10;
+                    boolean bHeavier = b.mass > a.mass * 1.10;
+                    double scaleA = aHeavier ? 0.90 : 1.55;
+                    double scaleB = bHeavier ? 0.90 : 1.55;
+                    Vector3d dvA = new Vector3d(res.dvA()).mul(scaleA);
+                    Vector3d dvB = new Vector3d(res.dvB()).mul(scaleB);
+                    if (dvA.length() > 4.2) dvA.normalize().mul(4.2);
+                    if (dvB.length() > 4.2) dvB.normalize().mul(4.2);
+                    double staggerA = aHeavier ? 0.25 : 0.42;
+                    double staggerB = bHeavier ? 0.25 : 0.42;
+                    Vector3d sepA =
+                            new Vector3d(res.sepA())
+                                    .mul(
+                                            a.root.walker instanceof BipedalWalker
+                                                    ? 0.35
+                                                    : (aHeavier ? 0.45 : 0.80));
+                    Vector3d sepB =
+                            new Vector3d(res.sepB())
+                                    .mul(
+                                            b.root.walker instanceof BipedalWalker
+                                                    ? 0.35
+                                                    : (bHeavier ? 0.45 : 0.80));
+                    a.root.walker.applyCollisionImpulse(sepA, dvA, staggerA);
+                    b.root.walker.applyCollisionImpulse(sepB, dvB, staggerB);
+                    if (res.clashImpulse() >= 12.0) {
+                        a.root.walker.sprint = false;
+                        b.root.walker.sprint = false;
+                    }
+                    double strA =
+                            KinematicRig.clamp(dvA.length() / 11.0, aHeavier ? 0.35 : 0.55, 1.0);
+                    double strB =
+                            KinematicRig.clamp(dvB.length() / 11.0, bHeavier ? 0.35 : 0.55, 1.0);
+                    triggerReflex(a.root.walker, -nx, -nz, hitPartA.name, strA);
+                    triggerReflex(b.root.walker, nx, nz, hitPartB.name, strB);
 
                     TitanEngine.log(
                             String.format(
@@ -357,33 +343,6 @@ public final class TitanCollision {
                                     dvA.length(),
                                     dvB.length(),
                                     DestructibleTerrain.countNearbyGrids(w, hitAt)));
-                    if (res.clashImpulse() >= 12.0) {
-                        if (DestructibleTerrain.countNearbyGrids(w, hitAt) >= 29) {
-                            if (!DebrisPhysicsManager.crumbleSmallestShard(w, 16))
-                                DebrisPhysicsManager.forceSettleOldest(w);
-                        }
-                        int nearbyNow = DestructibleTerrain.countNearbyGrids(w, hitAt);
-                        if (nearbyNow < 31) {
-                            TitanPart targetPart = a.mass <= b.mass ? hitPartA : hitPartB;
-                            Vector3d pushDir =
-                                    a.mass <= b.mass
-                                            ? new Vector3d(-nx, 0.0, -nz)
-                                            : new Vector3d(nx, 0.0, nz);
-                            int maxChip =
-                                    (int)
-                                            KinematicRig.clamp(
-                                                    24 + (res.clashImpulse() - 12.0) * 0.30,
-                                                    24,
-                                                    34);
-                            chipArmorAsync(
-                                    w,
-                                    targetPart,
-                                    new Vector3d(hitAt),
-                                    pushDir,
-                                    maxChip,
-                                    res.clashImpulse());
-                        }
-                    }
                 } else {
                     boolean aHeavier = a.mass > b.mass * 1.15;
                     boolean bHeavier = b.mass > a.mass * 1.15;
@@ -408,6 +367,31 @@ public final class TitanCollision {
         }
     }
 
+    private static Vector3d surfaceVelocity(TitanPart p, Vector3d hitAt) {
+        double dt = p.poseInterval > 1e-4 ? p.poseInterval : 1.0 / 30.0;
+        Vector3d v =
+                new Vector3d(
+                        (p.pos.x - p.previousPos.x) / dt,
+                        (p.pos.y - p.previousPos.y) / dt,
+                        (p.pos.z - p.previousPos.z) / dt);
+        Quaterniond qd =
+                new Quaterniond(p.rot).mul(new Quaterniond(p.previousRot).conjugate()).normalize();
+        if (qd.w < 0) {
+            qd.x = -qd.x;
+            qd.y = -qd.y;
+            qd.z = -qd.z;
+            qd.w = -qd.w;
+        }
+        double vLen = Math.sqrt(qd.x * qd.x + qd.y * qd.y + qd.z * qd.z);
+        if (vLen > 1e-5) {
+            double ang = 2.0 * Math.atan2(vLen, qd.w) / dt;
+            Vector3d omega = new Vector3d(qd.x / vLen * ang, qd.y / vLen * ang, qd.z / vLen * ang);
+            Vector3d r = new Vector3d(hitAt).sub(p.pos);
+            v.add(omega.cross(r));
+        }
+        return v;
+    }
+
     private static void triggerReflex(
             TitanBody k, double wx, double wz, String partName, double strength) {
         double yaw = k.yaw();
@@ -415,184 +399,6 @@ public final class TitanCollision {
         double lx = wx * cy - wz * sy;
         double lz = wx * sy + wz * cy;
         k.reflex.hit(new Vector3d(lx, 0.0, lz), 0.2, 0.0, partName, strength);
-    }
-
-    private static void chipArmorAsync(
-            World w,
-            TitanPart part,
-            Vector3d hitAt,
-            Vector3d pushDir,
-            int maxChip,
-            double impulse) {
-        if (part.blocks.size() < 40) return;
-        SafeExecutor.on(
-                w,
-                () -> {
-                    if (part.grid == null
-                            || (part.state != State.ATTACHED && part.state != State.HOVER)) return;
-                    Quaterniond inv = new Quaterniond(part.rot).conjugate();
-                    Vector3d localHit =
-                            inv.transform(new Vector3d(hitAt).sub(part.pos)).add(part.pivot);
-
-                    Set<Long> protectedCells = new HashSet<>();
-                    for (Vector3i h : part.heart) {
-                        for (int dx = -2; dx <= 2; dx++)
-                            for (int dy = -2; dy <= 2; dy++)
-                                for (int dz = -2; dz <= 2; dz++) {
-                                    protectedCells.add(
-                                            TitanShape.key(h.x + dx, h.y + dy, h.z + dz));
-                                }
-                    }
-                    for (Vector3i nk : part.neck) {
-                        for (int dx = -1; dx <= 1; dx++)
-                            for (int dy = -1; dy <= 1; dy++)
-                                for (int dz = -1; dz <= 1; dz++) {
-                                    protectedCells.add(
-                                            TitanShape.key(nk.x + dx, nk.y + dy, nk.z + dz));
-                                }
-                    }
-                    for (Vector3i bl : part.ball) {
-                        protectedCells.add(TitanShape.key(bl.x, bl.y, bl.z));
-                    }
-
-                    List<int[]> candidates = new ArrayList<>();
-                    for (Cell c : part.blocks) {
-                        if (c.filler() != 0) continue;
-                        int x = c.x(), y = c.y(), z = c.z();
-                        if (protectedCells.contains(TitanShape.key(x, y, z))) continue;
-                        double d2 =
-                                (x + 0.5 - localHit.x) * (x + 0.5 - localHit.x)
-                                        + (y + 0.5 - localHit.y) * (y + 0.5 - localHit.y)
-                                        + (z + 0.5 - localHit.z) * (z + 0.5 - localHit.z);
-                        if (d2 > 144.0) continue;
-                        int id = part.blockAt(x, y, z);
-                        if (id == 0 || !TitanEngine.isSolid(id)) continue;
-                        candidates.add(new int[] {x, y, z, id, c.rot(), (int) (d2 * 100.0)});
-                    }
-
-                    if (candidates.isEmpty()) return;
-                    candidates.sort(Comparator.comparingInt(a -> a[5]));
-                    int count = Math.min(maxChip, candidates.size());
-                    List<int[]> chipped = new ArrayList<>(count);
-                    for (int i = 0; i < count; i++) {
-                        int[] c = candidates.get(i);
-                        Ref<ChunkStore> sec = part.sectionAt(c[0], c[1], c[2]);
-                        if (sec == null) continue;
-                        if (BlockOperations.setBlock(
-                                part.grid,
-                                sec,
-                                c[0],
-                                c[1],
-                                c[2],
-                                0,
-                                BlockType.EMPTY,
-                                0,
-                                0,
-                                BlockReleaseQueue.SILENT)) {
-                            chipped.add(c);
-                            TitanEngine.broke(part, c[0], c[1], c[2]);
-                        }
-                    }
-                    if (chipped.isEmpty()) return;
-
-                    Store<EntityStore> es = w.getEntityStore().getStore();
-                    int firstId = chipped.get(0)[3];
-                    String dustKind =
-                            DebrisSnapshotManager.sort(firstId) == DebrisSnapshotManager.WOOD
-                                    ? "splinters"
-                                    : "tear";
-                    if (chipped.size() < 6
-                            || DestructibleTerrain.countNearbyGrids(w, hitAt)
-                                    >= DestructibleTerrain.MAX_TOTAL_GRIDS) {
-                        SleepingTitanManager.dust(
-                                es, dustKind, hitAt, 1.2, TitanEngine.blockName(firstId));
-                        return;
-                    }
-
-                    int ax = Integer.MAX_VALUE, ay = ax, az = ax;
-                    int bx = Integer.MIN_VALUE, by = bx, bz = bx;
-                    double mx = 0.0, my = 0.0, mz = 0.0;
-                    for (int[] c : chipped) {
-                        if (c[0] < ax) ax = c[0];
-                        if (c[1] < ay) ay = c[1];
-                        if (c[2] < az) az = c[2];
-                        if (c[0] > bx) bx = c[0];
-                        if (c[1] > by) by = c[1];
-                        if (c[2] > bz) bz = c[2];
-                        mx += c[0] + 0.5;
-                        my += c[1] + 0.5;
-                        mz += c[2] + 0.5;
-                    }
-                    if (bx - ax >= 32 || by - ay >= 32 || bz - az >= 32) {
-                        SleepingTitanManager.dust(
-                                es, dustKind, hitAt, 1.2, TitanEngine.blockName(firstId));
-                        return;
-                    }
-
-                    double cx = mx / chipped.size(),
-                            cy = my / chipped.size(),
-                            cz = mz / chipped.size();
-                    List<Cell> chunkCells = new ArrayList<>(chipped.size());
-                    for (int[] c : chipped) {
-                        chunkCells.add(new Cell(c[0] - ax, c[1] - ay, c[2] - az, c[3], c[4], 0));
-                    }
-                    Vector3d chunkPivot = new Vector3d(cx - ax, cy - ay, cz - az);
-                    Vector3d worldCenter =
-                            part.rot
-                                    .transform(
-                                            new Vector3d(
-                                                    cx - part.pivot.x,
-                                                    cy - part.pivot.y,
-                                                    cz - part.pivot.z))
-                                    .add(part.pos);
-                    Quaterniond spawnRot = new Quaterniond(part.rot);
-                    double launchSpd = KinematicRig.clamp(8.5 + impulse * 0.04, 8.5, 13.5);
-                    double sideSign = (chipSeq % 2 == 0) ? 1.0 : -1.0;
-                    double px = -pushDir.z * sideSign, pz = pushDir.x * sideSign;
-                    TitanPart root = TitanEngine.root(part);
-                    double maxSpawnY =
-                            (root.walker != null ? root.walker.groundY() : hitAt.y) + 12.0;
-                    worldCenter.set(
-                            hitAt.x + px * 4.5 + pushDir.x * 3.0,
-                            Math.min(hitAt.y, maxSpawnY),
-                            hitAt.z + pz * 4.5 + pushDir.z * 3.0);
-                    Vector3d launchV =
-                            new Vector3d(
-                                    px * launchSpd + pushDir.x * 4.5,
-                                    7.2,
-                                    pz * launchSpd + pushDir.z * 4.5);
-                    Vector3d spin = new Vector3d(pushDir.z * 2.2, 1.2 * sideSign, -pushDir.x * 2.2);
-
-                    boolean prevBrief = TitanEngine.brief;
-                    TitanEngine.brief = false;
-                    String label = "clash_chip_" + (++chipSeq);
-                    TitanEngine.createPart(
-                            w,
-                            es,
-                            label,
-                            chunkCells,
-                            null,
-                            null,
-                            chunkPivot,
-                            List.of(),
-                            "elite",
-                            worldCenter,
-                            spawnRot,
-                            null,
-                            null,
-                            r -> {},
-                            p -> {
-                                p.pos.set(worldCenter);
-                                p.rot.set(spawnRot);
-                                DebrisPhysicsManager f = DebrisPhysicsManager.felled(w, p, null);
-                                RubbleBodySimulator.Body rb = f.body(p);
-                                if (rb != null) {
-                                    rb.v.set(launchV);
-                                    rb.w.set(spin);
-                                }
-                            });
-                    TitanEngine.brief = prevBrief;
-                });
     }
 
     private static int[] localBounds(TitanPart p) {

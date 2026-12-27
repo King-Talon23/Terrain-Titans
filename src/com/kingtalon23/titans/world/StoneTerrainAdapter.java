@@ -66,8 +66,14 @@ public final class StoneTerrainAdapter implements TitanBody.Rock {
     @Override
     public void push(int x, int y, int z, double dx, double dz) {
         if (owner == null || TitanEngine.ticks < nextPush) return;
-        nextPush = TitanEngine.ticks + 7;
-        SafeExecutor.on(w, () -> TerrainImpactHandler.press(w, owner, x, y, z, dx, dz));
+        nextPush = TitanEngine.ticks + 1;
+        SafeExecutor.on(
+                w,
+                () -> {
+                    if (!DestructibleTerrain.pushObstacle(w, owner, x, y, z, dx, dz)) {
+                        TerrainImpactHandler.press(w, owner, x, y, z, dx, dz);
+                    }
+                });
     }
 
     @Override

@@ -17,6 +17,7 @@ import com.kingtalon23.titans.core.TitanPart;
 import com.kingtalon23.titans.shape.OreDistribution;
 import com.kingtalon23.titans.shape.TitanShape;
 import com.kingtalon23.titans.wake.SleepingTitanManager;
+import com.kingtalon23.titans.world.StoneTerrainAdapter;
 
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -463,7 +464,30 @@ public final class FootstepCrushHandler {
             World w, TitanPart root, @Nullable KinematicRig.Limb l, Vector3d at, double run) {
         TitanBody k = root.walker;
         if (k == null || TitanCombatController.nearSpawn(w, at)) return;
-        if (on && l != null && iceStep(w, root, sole(l, k.scale), run)) return;
+        {
+            Live iceCheck = new Live(w);
+            StoneTerrainAdapter wetCheck = new StoneTerrainAdapter(w);
+            int cx0 = (int) Math.floor(at.x),
+                    cy0 = (int) Math.floor(at.y),
+                    cz0 = (int) Math.floor(at.z);
+            for (int dy = -2; dy <= 1; dy++) {
+                if (wetCheck.wet(cx0, cy0 + dy, cz0)) return;
+                int bid = iceCheck.id(cx0, cy0 + dy, cz0);
+                if (bid > 0) {
+                    String bn = TitanEngine.blockName(bid);
+                    if (bn.startsWith("Rock_Ice")
+                            || bn.startsWith("Ice_")
+                            || (bn.startsWith("Soil_Snow")
+                                    && (wetCheck.wet(cx0, cy0 + dy - 1, cz0)
+                                            || wetCheck.wet(cx0 + 2, cy0 + dy - 1, cz0)
+                                            || wetCheck.wet(cx0 - 2, cy0 + dy - 1, cz0)
+                                            || wetCheck.wet(cx0, cy0 + dy - 1, cz0 + 2)
+                                            || wetCheck.wet(cx0, cy0 + dy - 1, cz0 - 2)))) {
+                        return;
+                    }
+                }
+            }
+        }
         if (k.hollow() && l != null) {
             if (on) crack(w, cracks(sole(l, k.scale), rule("claws", 0.22), new Live(w)));
             return;
@@ -649,6 +673,7 @@ public final class FootstepCrushHandler {
     }
 
     private static boolean iceStep(World w, TitanPart root, Sole sole, double run) {
+        if (root != null && root.walker != null) return false;
         TitanBody k = root.walker;
         Live land = new Live(w);
         int cx = (int) Math.floor(sole.at.x), cz = (int) Math.floor(sole.at.z);
@@ -699,7 +724,6 @@ public final class FootstepCrushHandler {
         if (crackedIce.isEmpty()) return false;
         crack(w, crackedIce);
         if (plate.size() >= 4) {
-            List<int[]> core = new ArrayList<>();
             @SuppressWarnings("unchecked")
             List<int[]>[] quadrants =
                     new List[] {
@@ -707,18 +731,16 @@ public final class FootstepCrushHandler {
                     };
             for (int[] c : plate) {
                 double dx = c[0] - cx, dz = c[2] - cz;
-                if (Math.hypot(dx, dz) <= 1.6) core.add(c);
-                else quadrants[(dx >= 0 ? 1 : 0) | (dz >= 0 ? 2 : 0)].add(c);
+                quadrants[(dx >= 0 ? 1 : 0) | (dz >= 0 ? 2 : 0)].add(c);
             }
-            for (int[] c : core)
-                BlockReleaseQueue.set(w, c[0], c[1], c[2], c[3], 0, 0, 0, BlockReleaseQueue.SILENT);
             var es = w.getEntityStore().getStore();
             Vector3d hitCenter = new Vector3d(cx + 0.5, y + 0.5, cz + 0.5);
             SleepingTitanManager.hear(es, "snap", hitCenter, 1.0);
-            SleepingTitanManager.dust(es, "tear", hitCenter, 1.4, "Rock_Ice_Permafrost");
+            SleepingTitanManager.sea(w, "splash", hitCenter, 1.15, y);
+            SleepingTitanManager.dust(es, "tear", hitCenter, 0.25, "Rock_Ice_Permafrost");
             int floes = 0;
             for (List<int[]> floe : quadrants) {
-                if (floe.size() < 3) {
+                if (floe.size() < 4 || floes >= 2) {
                     for (int[] c : floe)
                         BlockReleaseQueue.set(
                                 w, c[0], c[1], c[2], c[3], 0, 0, 0, BlockReleaseQueue.SILENT);
@@ -730,8 +752,8 @@ public final class FootstepCrushHandler {
                 Vector3d out = new Vector3d(mid.x - hitCenter.x, 0, mid.z - hitCenter.z);
                 if (out.lengthSquared() < 0.01) out.set(1, 0, 0);
                 else out.normalize();
-                Vector3d vel = new Vector3d(out.x * 3.4, -3.8, out.z * 3.4);
-                Vector3d spin = new Vector3d(-out.z * 0.9, 0.2, out.x * 0.9);
+                Vector3d vel = new Vector3d(out.x * 1.35, -0.35, out.z * 1.35);
+                Vector3d spin = new Vector3d(0, (TitanEngine.rng.nextDouble() - 0.5) * 0.4, 0);
                 DebrisSnapshotManager.knocks(w, root, floe, mid, vel, spin, k.scale);
                 floes++;
             }
@@ -740,8 +762,6 @@ public final class FootstepCrushHandler {
                             + root.name
                             + " cells="
                             + plate.size()
-                            + " core="
-                            + core.size()
                             + " floes="
                             + floes
                             + " at="

@@ -25,12 +25,6 @@ import java.util.Set;
 public final class DebrisSettlementHandler {
     record Green(TitanPart p, TitanPart.Cell c, Map<Long, int[]> where) {}
 
-    public static void clear() {
-        all.clear();
-        crumbles.clear();
-        JoltPhysicsWorld.clearAll();
-    }
-
     static final class Crumble {
         final World w;
         final String name;
@@ -103,12 +97,28 @@ public final class DebrisSettlementHandler {
     record Leaf(TitanPart p, TitanPart.Cell c, boolean leaf) {}
 
     static List<TitanPart.Cell> pruneSkinnyTwigs(List<TitanPart.Cell> piece) {
-        if (piece.size() <= 10) return piece;
+        if (piece.size() < 8) return List.of();
         Set<Long> solidKeys = new HashSet<>(piece.size() * 2);
+        int minX = Integer.MAX_VALUE, minY = minX, minZ = minX;
+        int maxX = Integer.MIN_VALUE, maxY = maxX, maxZ = maxX;
         for (TitanPart.Cell c : piece) {
-            if (TitanEngine.isSolid(c.id()) && !leafy(c.id()))
+            if (TitanEngine.isSolid(c.id()) && !leafy(c.id())) {
                 solidKeys.add(TitanShape.key(c.x(), c.y(), c.z()));
+                minX = Math.min(minX, c.x());
+                maxX = Math.max(maxX, c.x());
+                minY = Math.min(minY, c.y());
+                maxY = Math.max(maxY, c.y());
+                minZ = Math.min(minZ, c.z());
+                maxZ = Math.max(maxZ, c.z());
+            }
         }
+        int sx = maxX - minX + 1, sy = maxY - minY + 1, sz = maxZ - minZ + 1;
+        int thinAxes = (sx == 1 ? 1 : 0) + (sy == 1 ? 1 : 0) + (sz == 1 ? 1 : 0);
+        if (thinAxes >= 2) return List.of();
+        int minSpan = Math.min(sx, Math.min(sy, sz));
+        int maxSpan = Math.max(sx, Math.max(sy, sz));
+        int midSpan = sx + sy + sz - minSpan - maxSpan;
+        if (minSpan == 1 && maxSpan >= 5 && midSpan <= 2) return List.of();
         List<TitanPart.Cell> out = new ArrayList<>(piece.size());
         for (TitanPart.Cell c : piece) {
             if (leafy(c.id()) || !TitanEngine.isSolid(c.id())) continue;
@@ -117,9 +127,9 @@ public final class DebrisSettlementHandler {
                 if (solidKeys.contains(TitanShape.key(c.x() + d[0], c.y() + d[1], c.z() + d[2])))
                     adj++;
             }
-            if (adj >= 2) out.add(c);
+            if (adj >= 3) out.add(c);
         }
-        return out.size() >= 6 ? out : piece;
+        return out.size() >= 8 ? out : List.of();
     }
 
     static List<List<TitanPart.Cell>> connectedComponents(List<TitanPart.Cell> list) {
@@ -421,25 +431,94 @@ public final class DebrisSettlementHandler {
             List<int[]> hit,
             String why) {
         if (hit.isEmpty()) return false;
-        java.util.Set<Long> going = new HashSet<>();
-        for (int[] c : hit) {
-            all.remove(TitanShape.key(c[0], c[1], c[2]));
-            going.add(TitanShape.key(c[0], c[1], c[2]));
-        }
-        double s = k.scale;
         Store<EntityStore> es = w.getEntityStore().getStore();
+        Map<Long, int[]> byKey = new HashMap<>(hit.size() * 2);
+        for (int[] c : hit) {
+            int cur = TitanEngine.worldBlock(w, c[0], c[1], c[2]);
+            if (cur > 0 && TitanEngine.isSolid(cur)) {
+                byKey.put(TitanShape.key(c[0], c[1], c[2]), new int[] {c[0], c[1], c[2], cur});
+            } else {
+                all.remove(TitanShape.key(c[0], c[1], c[2]));
+            }
+        }
+        if (byKey.isEmpty()) return false;
+        Set<Long> seen = new HashSet<>(byKey.size() * 2);
+        List<List<int[]>> clusters = new ArrayList<>();
+        java.util.ArrayDeque<Long> q = new java.util.ArrayDeque<>();
+        for (long start : byKey.keySet()) {
+            if (!seen.add(start)) continue;
+            List<int[]> comp = new ArrayList<>();
+            q.add(start);
+            while (!q.isEmpty() && comp.size() < 96) {
+                long cur = q.poll();
+                int[] cell = byKey.get(cur);
+                comp.add(cell);
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dz = -1; dz <= 1; dz++) {
+                            if (dx == 0 && dy == 0 && dz == 0) continue;
+                            long nk = TitanShape.key(cell[0] + dx, cell[1] + dy, cell[2] + dz);
+                            if (byKey.containsKey(nk) && seen.add(nk)) q.add(nk);
+                        }
+            }
+            clusters.add(comp);
+        }
+        clusters.sort((a, b) -> Integer.compare(b.size(), a.size()));
         TitanEngine.log(
-                "walk " + who + ": breaks through " + hit.size() + " blocks of rubble " + why);
-        for (int from = 0; from < hit.size(); from += 150) {
-            List<int[]> some = hit.subList(from, Math.min(hit.size(), from + 150));
-            boolean first = from == 0;
-            TitanEngine.later(
-                    w,
-                    SleepingTitanManager.cost(some.size(), SleepingTitanManager.blocksPerTick / 4),
-                    () -> {
-                        for (int[] c : some) {
-                            if (OreDistribution.is(c[3])) press(w, c, going, all);
-                            else {
+                "walk "
+                        + who
+                        + ": kicks/displaces "
+                        + byKey.size()
+                        + " blocks of settled rubble ("
+                        + clusters.size()
+                        + " clusters) "
+                        + why);
+        SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
+        int launched = 0;
+        for (List<int[]> comp : clusters) {
+            for (int[] c : comp) all.remove(TitanShape.key(c[0], c[1], c[2]));
+            if (comp.size() >= 4 && launched < 4 && DebrisSnapshotManager.admitDebris(1)) {
+                int ax = Integer.MAX_VALUE, ay = ax, az = ax;
+                Vector3d mid = new Vector3d();
+                for (int[] c : comp) {
+                    ax = Math.min(ax, c[0]);
+                    ay = Math.min(ay, c[1]);
+                    az = Math.min(az, c[2]);
+                    mid.add(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5);
+                }
+                mid.div(comp.size());
+                List<TitanPart.Cell> map = new ArrayList<>(comp.size());
+                for (int[] c : comp)
+                    map.add(new TitanPart.Cell(c[0] - ax, c[1] - ay, c[2] - az, c[3]));
+                Vector3d out = new Vector3d(mid.x - k.centre().x, 0, mid.z - k.centre().z);
+                if (out.lengthSquared() < 1e-4) out.set(Math.sin(k.yaw()), 0, Math.cos(k.yaw()));
+                else out.normalize();
+                Vector3d kickV = new Vector3d(out.x * 4.6, 2.2, out.z * 4.6);
+                Vector3d kickW =
+                        new Vector3d(
+                                out.z * 1.6,
+                                (TitanEngine.rng.nextDouble() - 0.5) * 1.2,
+                                -out.x * 1.6);
+                String label = "kicked" + (++fractures);
+                TitanEngine.createPart(
+                        w,
+                        es,
+                        label,
+                        map,
+                        null,
+                        null,
+                        new Vector3d(mid).sub(ax, ay, az),
+                        List.of(),
+                        "elite",
+                        mid,
+                        new Quaterniond(),
+                        null,
+                        null,
+                        m -> {},
+                        p -> {
+                            p.pos.set(mid);
+                            p.rot.identity();
+                            for (int[] c : comp) {
                                 BlockReleaseQueue.set(
                                         w,
                                         c[0],
@@ -452,14 +531,32 @@ public final class DebrisSettlementHandler {
                                         BlockReleaseQueue.SILENT);
                                 JoltPhysicsWorld.markDirty(w, c[0], c[1], c[2]);
                             }
-                        }
-                        int[] c = some.get(some.size() / 2);
-                        Vector3d at = new Vector3d(c[0] + 0.5, c[1], c[2] + 0.5);
-                        if (first)
-                            SleepingTitanManager.effect(
-                                    es, "thud", at, 0.4, s, who, cls, 0.5, null);
-                        else SleepingTitanManager.dust(es, "thud", at, Math.sqrt(s));
-                    });
+                            DebrisPhysicsManager f = DebrisPhysicsManager.felled(w, p, null);
+                            RubbleBodySimulator.Body b = f.body(p);
+                            if (b != null) {
+                                b.v.set(kickV);
+                                b.w.set(kickW);
+                            }
+                        });
+                launched++;
+            } else {
+                for (int[] c : comp) {
+                    if (OreDistribution.is(c[3])) {
+                        press(w, c, seen, all);
+                    } else {
+                        DestructibleTerrain.displaceBlockToRimPublic(
+                                w,
+                                eye,
+                                c[0],
+                                c[1],
+                                c[2],
+                                c[3],
+                                k.centre().x,
+                                k.centre().z,
+                                Math.max(3.0, 5.0 * k.scale));
+                    }
+                }
+            }
         }
         return true;
     }

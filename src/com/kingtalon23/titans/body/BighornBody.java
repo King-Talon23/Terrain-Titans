@@ -781,6 +781,22 @@ public final class BighornBody extends TitanBody {
             double t = find(pos.x + a.x * d, pos.z + a.z * d, last, 60 * s);
             if (Double.isNaN(t)) t = last - 60;
             if (edgeAt < 0) {
+                if (t > here + step) {
+                    boolean narrowObstacle = false;
+                    for (double span = 8.0; span <= 16.0; span += 4.0) {
+                        double beyond =
+                                find(
+                                        pos.x + a.x * (d + span),
+                                        pos.z + a.z * (d + span),
+                                        here,
+                                        60 * s);
+                        if (!Double.isNaN(beyond) && Math.abs(beyond - here) <= step) {
+                            narrowObstacle = true;
+                            break;
+                        }
+                    }
+                    if (narrowObstacle) continue;
+                }
                 if (Math.abs(t - last) > step && d > 6 * s) {
                     edgeAt = d;
                     last = t;
@@ -997,8 +1013,8 @@ public final class BighornBody extends TitanBody {
             }
             if (!asleep() && !dying && recoilTimer > 0) {
                 double rf = recoilDtFactor(dt);
-                if (recoilTimer > 0.05 && v > 0) v = 0;
-                else v *= rf;
+                if (knockVel.lengthSquared() > 0.25 && recoilTimer > 0.05 && v > 0) v = 0;
+                else v *= Math.max(0.88, rf);
             }
             if (!phys.falling() && !phys.tipping) {
                 double stepDx = Math.sin(heading) * v * dt, stepDz = Math.cos(heading) * v * dt;
@@ -1013,7 +1029,7 @@ public final class BighornBody extends TitanBody {
                                 GroundPhysics.wallBase(world, pos, hip, floor),
                                 3.5 * s,
                                 hip + 12 * s,
-                                heavyCrusher(),
+                                structureCrusher(),
                                 rock,
                                 clear);
                 pos.x += wr.dx();

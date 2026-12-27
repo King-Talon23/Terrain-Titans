@@ -172,6 +172,10 @@ public final class RubbleBodySimulator {
             return cell;
         }
 
+        double[][] skinPoints() {
+            return pts;
+        }
+
         private static Vector3d main(
                 double xx, double yy, double zz, double xy, double xz, double yz, Vector3d not) {
             Vector3d v = not == null ? new Vector3d(0.31, 1, 0.47) : new Vector3d(0.9, -0.3, 0.6);
@@ -494,8 +498,11 @@ public final class RubbleBodySimulator {
     boolean joltStepped;
 
     boolean afloat() {
-        for (Body b : bodies)
-            if (b.submerged > 0 && !b.touching && b.mass / b.n < 1.55) return true;
+        for (Body b : bodies) {
+            if (b.submerged > 0 && b.mass / b.n < 1.55) {
+                if (!b.touching || (!Double.isNaN(surface) && b.x.y >= surface - 1.25)) return true;
+            }
+        }
         return false;
     }
 
@@ -1542,8 +1549,40 @@ public final class RubbleBodySimulator {
         all = new ArrayList<>(all);
         all.sort(Comparator.comparingDouble(l -> l.isEmpty() ? 0 : l.get(0).b.x.y));
         for (List<Cell> l : all)
-            for (Cell c : l)
-                if (g.at(c.x, c.y, c.z) || have.putIfAbsent(c.key(), c) != null) lost[0]++;
+            for (Cell c : l) {
+                if (!g.at(c.x, c.y, c.z) && have.putIfAbsent(c.key(), c) == null) continue;
+                boolean placed = false;
+                for (int r = 1; r <= 3 && !placed; r++) {
+                    int bestX = 0, bestY = 0, bestZ = 0;
+                    double bestScore = 1e18;
+                    for (int dy = 0; dy <= r; dy++) {
+                        for (int dx = -r; dx <= r; dx++) {
+                            for (int dz = -r; dz <= r; dz++) {
+                                if (Math.max(Math.abs(dx), Math.max(dy, Math.abs(dz))) != r)
+                                    continue;
+                                int nx = c.x + dx, ny = c.y + dy, nz = c.z + dz;
+                                long nk = TitanShape.key(nx, ny, nz);
+                                if (g.at(nx, ny, nz) || have.containsKey(nk)) continue;
+                                double score = dx * dx + dz * dz + dy * 0.65;
+                                if (score < bestScore) {
+                                    bestScore = score;
+                                    bestX = nx;
+                                    bestY = ny;
+                                    bestZ = nz;
+                                    placed = true;
+                                }
+                            }
+                        }
+                    }
+                    if (placed) {
+                        c.x = bestX;
+                        c.y = bestY;
+                        c.z = bestZ;
+                        have.put(c.key(), c);
+                    }
+                }
+                if (!placed) lost[0]++;
+            }
         for (int round = 0; round < 60; round++) {
             List<List<Cell>> hang = hanging(have, g);
             if (hang.isEmpty()) break;
@@ -1622,12 +1661,9 @@ public final class RubbleBodySimulator {
         while (!todo.isEmpty()) {
             long k = todo.poll();
             int x = TitanShape.kx(k), y = TitanShape.ky(k), z = TitanShape.kz(k);
-            for (int i = 0; i < 6; i++) {
-                long o =
-                        TitanShape.key(
-                                x + (i == 0 ? 1 : i == 1 ? -1 : 0),
-                                y + (i == 2 ? 1 : i == 3 ? -1 : 0),
-                                z + (i == 4 ? 1 : i == 5 ? -1 : 0));
+            int[][] dirs6 = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+            for (int[] d : dirs6) {
+                long o = TitanShape.key(x + d[0], y + d[1], z + d[2]);
                 Cell c = have.get(o);
                 if (c != null && seen.add(o)) {
                     todo.add(o);

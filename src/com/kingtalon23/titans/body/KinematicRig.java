@@ -316,6 +316,15 @@ public final class KinematicRig {
             return to;
         }
 
+        void dropTargetY(double newY) {
+            double dy = newY - to.y;
+            to.y = newY;
+            heel1.y += dy;
+            if (apex > Math.max(heel0.y, heel1.y) + 2.5) {
+                apex = Math.max(heel0.y, heel1.y) + 1.2;
+            }
+        }
+
         public Quaterniond lands() {
             return new Quaterniond(rot1);
         }
@@ -386,10 +395,10 @@ public final class KinematicRig {
             double original = goal.y;
             solvePose(wantSwivel, dt, face, false);
             if (foot.sole != null) {
-                double maxSoleY = Math.min(original + 0.45, upper.pos.y - 0.42 * len);
+                double maxSoleY = Math.min(original + 0.35, upper.pos.y - 0.40 * len);
                 double first = foot.sole.lift(foot.pos, foot.rot), lift = first;
-                for (int pass = 0; pass < 4 && lift > 0.04 && goal.y < maxSoleY; pass++) {
-                    double by = pass == 0 ? Math.min(0.45, lift + 0.02) : Math.min(0.20, lift);
+                for (int pass = 0; pass < 3 && lift > 0.02 && goal.y < maxSoleY; pass++) {
+                    double by = pass == 0 ? Math.min(0.35, lift + 0.02) : Math.min(0.18, lift);
                     goal.y = Math.min(maxSoleY, goal.y + by);
                     solvePose(wantSwivel, 0, face, true);
                     lift = foot.sole.lift(foot.pos, foot.rot);
@@ -405,14 +414,14 @@ public final class KinematicRig {
             stretch = dist / len;
             if (dist < 1e-6) d.set(0, -1, 0);
             else d.div(dist);
-            double bent = 0.93 * len, over = dist - bent;
-            if (over > 0 && swinging && !contact && quick > 0.05)
+            double bent = (swinging && !contact && quick > 0.05) ? 0.93 * len : 0.96 * len;
+            double over = dist - bent;
+            if (over > 0)
                 dist =
-                        lerp(
-                                dist,
-                                bent + 0.06 * len * Math.tanh(over / (0.06 * len)),
-                                bump(0.5 * Math.min(1, 4 * Math.min(u(), 1 - u()))));
-            double r = clamp(dist, Math.abs(l1 - l2) * 1.001 + 1e-3, len * 0.999999);
+                        bent
+                                + (len * 0.992 - bent)
+                                        * Math.tanh(over / Math.max(1e-4, len * 0.992 - bent));
+            double r = clamp(dist, Math.abs(l1 - l2) * 1.001 + 1e-3, len * 0.994);
             Vector3d p = face.transform(new Vector3d(restPole));
             new Quaterniond().rotationTo(face.transform(new Vector3d(restDir)), d).transform(p);
             if (fresh) {

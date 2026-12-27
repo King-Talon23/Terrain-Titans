@@ -9,6 +9,8 @@ import com.kingtalon23.titans.body.KinematicRig.Limb;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
+import java.util.function.BooleanSupplier;
+
 import javax.annotation.Nullable;
 
 public final class BipedalFallRecovery {
@@ -26,12 +28,14 @@ public final class BipedalFallRecovery {
         public Quaterniond rot;
     }
 
-    public record Beyond(Ground world, double up) implements Ground {
+    public record Beyond(Ground world, double up, BooleanSupplier isStarted) implements Ground {
         @Override
         public double top(double x, double z, double near) {
             double y = world.top(x, z, near);
             for (int i = 0; i < 10 && Double.isNaN(y); i++) y = world.top(x, z, near -= up);
-            for (int i = 0; i < 10 && y - near >= up; i++) y = world.top(x, z, near = y);
+            if (!isStarted.getAsBoolean()) {
+                for (int i = 0; i < 10 && y - near >= up; i++) y = world.top(x, z, near = y);
+            }
             return y;
         }
     }

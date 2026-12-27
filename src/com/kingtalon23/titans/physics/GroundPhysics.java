@@ -88,7 +88,7 @@ public final class GroundPhysics {
         }
 
         Arrays.sort(valid, 0, vn);
-        int idx = Math.min(vn - 1, (vn * 3) / 4);
+        int idx = vn / 2;
         double soleY = valid[idx];
         if (!Double.isNaN(hs[0]) && hs[0] > soleY && hs[0] - valid[0] <= 3.5) {
             soleY = hs[0];
@@ -463,12 +463,20 @@ public final class GroundPhysics {
             return new WallResult(0, 0, true, false);
         }
 
-        if (heavyCrusher && !sheerWall && clear != null) {
-            double cx = pos.x + mx * (halfLong * 0.85);
-            double cz = pos.z + mz * (halfLong * 0.85);
-            boolean broke = clear.at(cx, cz, Math.max(2.5, halfWide * 0.9), groundY + 0.5);
-            if (broke) return new WallResult(dx * 0.65, dz * 0.65, false, true);
+        if (heavyCrusher && !sheerWall) {
+            if (clear != null) {
+                double cx = pos.x + mx * (halfLong * 0.85);
+                double cz = pos.z + mz * (halfLong * 0.85);
+                if (clear.at(cx, cz, Math.max(2.5, halfWide * 0.9), groundY + 0.5)) {
+                    return new WallResult(dx * 0.75, dz * 0.75, false, true);
+                }
+            }
             rock.push(hitX, hitY, hitZ, mx, mz);
+            if (hitsC == 0 && (hitsL == 0 || hitsR == 0)) {
+                double steer = hitsL > 0 ? 0.32 : -0.32;
+                return new WallResult(
+                        dx * 0.82 + rx * dist * steer, dz * 0.82 + rz * dist * steer, false, false);
+            }
             return new WallResult(0, 0, true, false);
         }
 

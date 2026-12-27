@@ -2807,11 +2807,12 @@ public final class FlyingBody extends TitanBody {
                     shut = window(f, 0.12, 0.95),
                     in = window(f, 0.2, 1);
             double ph = phase,
+                    minRoom = (mode == Mode.AIR && p >= 0.85) ? 0.45 : 0.14,
                     a0 =
                             Math.min(
                                             rad("beatWide", 34),
                                             mode == Mode.AIR || mode == Mode.LAND && !flares
-                                                    ? Math.max(0.14, 0.8 * room)
+                                                    ? Math.max(minRoom, 0.8 * room)
                                                     : mode == Mode.GROUND ? 0.34 : 9)
                                     * p,
                     up = Math.sin(ph),
@@ -3628,33 +3629,42 @@ public final class FlyingBody extends TitanBody {
                 dx = a.strike.x - pos.x,
                 dz = a.strike.z - pos.z;
         Vector3d c = claws().sub(pos);
-        if (left > 0.05 * q) {
-            double
-                    ahead =
-                            KinematicRig.lerp(
+        double horizDist = Math.hypot(dx, dz);
+        double along = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+        boolean pullOut =
+                left <= 0.05 * q
+                        || (!a.is("snatch")
+                                && (along <= 0.0 && horizDist <= 18.0 * s || along <= -4.0 * s)
+                                && a.t >= 0.45);
+        if (!pullOut) {
+            double ahead =
+                    a.is("snatch")
+                            ? KinematicRig.lerp(
                                     11 * s,
                                     c.x * Math.sin(yaw) + c.z * Math.cos(yaw),
-                                    KinematicRig.ease((a.claws - 0.9) / 0.1)),
-                    off = KinematicRig.wrap(Math.atan2(dx, dz) - yaw),
+                                    KinematicRig.ease((a.claws - 0.9) / 0.1))
+                            : -4.0 * s;
+            double off = KinematicRig.wrap(Math.atan2(dx, dz) - yaw),
                     most = (a.locked ? 0.1 : left > 0.35 * q ? 1.8 : 0.7) / q;
             turn +=
                     (KinematicRig.clamp(2.4 * off / q, -most, most)
                                             * KinematicRig.clamp(left / (0.5 * q), 0, 1)
                                     - turn)
                             * (1 - Math.exp(-4.5 * dt / q));
-            double rem = Math.hypot(dx, dz) - ahead;
+            double rem = horizDist - ahead;
+            double minDiveSpeed = a.is("snatch") ? 0.5 * cruise : 1.65 * cruise;
             v =
                     KinematicRig.clamp(
                             v
                                     + KinematicRig.clamp(
                                                     2 * (rem - v * left) / (left * left), -25, 45)
                                             * dt,
-                            0.5 * cruise,
+                            minDiveSpeed,
                             n("stoops", 3.3) * cruise);
             double
                     y =
                             a.strike.y
-                                    - 3.8 * s
+                                    - 2.6 * s
                                     + a.with("over", 0) * s
                                     - KinematicRig.lerp(
                                             c.y * 0.55,
@@ -3664,34 +3674,51 @@ public final class FlyingBody extends TitanBody {
             vy += KinematicRig.clamp(pull * KinematicRig.ease(a.t / 0.25), -70, 70) * dt;
         } else {
             turn *= Math.exp(-2 * dt / q);
-            double up =
-                    a.t < a.with("at", 3) + 0.15
-                            ? 0
-                            : Math.min(0.6 * v, (a.is("snatch") ? 0.8 : 1) * 20 * q);
+            double up = Math.min(0.28 * v, (a.is("snatch") ? 0.85 : 0.82) * 9.0 * q);
             if (a.has()) up = Math.max(up, a.with("climb", 10.5) * q);
-            double least = over(Math.sin(yaw), Math.cos(yaw)) - 6 * s;
-            if (pos.y < least) up = Math.max(up, Math.min(24 * q, 1.2 * (least - pos.y) / q));
-            vy += (up - vy) * (1 - Math.exp(-2.6 * dt / q));
-            v += (0.9 * cruise - v) * (1 - Math.exp(-0.75 * dt / q));
+            double least = over(Math.sin(yaw), Math.cos(yaw)) - 4 * s;
+            if (pos.y < least) up = Math.max(up, Math.min(12 * q, 0.9 * (least - pos.y) / q));
+            vy += (up - vy) * (1 - Math.exp(-2.8 * dt / q));
+            v += (1.55 * cruise - v) * (1 - Math.exp(-1.1 * dt / q));
+            if (!a.has() && a.is("stoop") && along <= -55.0 * s) {
+                a.abort();
+                beating = true;
+                beats = 6 * q;
+                bout = 0;
+                level = pos.y + 8 * s;
+                double fwdX = pos.x + Math.sin(yaw) * 185 * s,
+                        fwdZ = pos.z + Math.cos(yaw) * 185 * s;
+                circle(fwdX, level, fwdZ, n("circle", 50) * s, 0);
+            }
         }
         yaw = KinematicRig.wrap(yaw + turn * dt);
         pos.x += Math.sin(yaw) * v * dt;
         pos.z += Math.cos(yaw) * v * dt;
         pos.y += vy * dt;
-        double groundClamp = Math.min(floor, a.strike.y);
-        double least = groundClamp + Math.max(12.5 * s, 0.92 * stand);
+        double wx = Math.cos(yaw) * 0.62 * span, wz = -Math.sin(yaw) * 0.62 * span;
+        double gL = ground(pos.x + wx, pos.z + wz), gR = ground(pos.x - wx, pos.z - wz);
+        double baseFloor = Double.isNaN(floor) ? a.strike.y : floor;
+        double wingFloor =
+                Math.max(
+                        baseFloor,
+                        Math.max(
+                                Double.isNaN(gL) ? -1e9 : gL - 1.5 * s,
+                                Double.isNaN(gR) ? -1e9 : gR - 1.5 * s));
+        double clearH = Math.max(13.4 * s, 0.86 * stand);
+        double least = wingFloor + clearH;
         if (pos.y < least) {
             pos.y = least;
             vy = Math.max(vy, 0);
         }
         double lean = KinematicRig.clamp(Math.atan(v * turn / 9.8), -0.6, 0.6);
+        lean = -wings(-lean);
         roll.to(-lean, 4 / q, dt);
         pitch.to(
                 KinematicRig.clamp(-0.85 * Math.atan2(vy, Math.max(6, v)), -0.75, 0.95)
                         - 0.4 * a.claws,
                 5 / q,
                 dt);
-        power.to(a.has() ? 0.9 : a.t > a.with("at", 3) + 0.4 ? 0.5 : 0, 3 / q, dt);
+        power.to(a.has() || pullOut ? 1.15 : 0, (pullOut ? 6 : 3) / q, dt);
         fold.to(0, 4 / q, dt);
         brace.to(0, 3 / q, dt);
         spread.to(1, 2 / q, dt);
