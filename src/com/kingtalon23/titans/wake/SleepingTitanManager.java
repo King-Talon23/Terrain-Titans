@@ -31,6 +31,7 @@ import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.body.TitanBody;
 import com.kingtalon23.titans.combat.MoveLibrary;
 import com.kingtalon23.titans.combat.TitanCombatController;
+import com.kingtalon23.titans.core.ChunkGridBudget;
 import com.kingtalon23.titans.core.SafeExecutor;
 import com.kingtalon23.titans.core.TitanEngine;
 import com.kingtalon23.titans.core.TitanHealthConfig;
@@ -38,6 +39,7 @@ import com.kingtalon23.titans.core.TitanPart;
 import com.kingtalon23.titans.core.TitanSpawner;
 import com.kingtalon23.titans.core.TitanSpecies;
 import com.kingtalon23.titans.gear.GrappleRigController;
+import com.kingtalon23.titans.persistence.ActiveTitanStore;
 import com.kingtalon23.titans.physics.BlockReleaseQueue;
 import com.kingtalon23.titans.physics.CameraQuakeEffects;
 import com.kingtalon23.titans.shape.TerrainSkin;
@@ -358,6 +360,25 @@ public final class SleepingTitanManager {
         }
         if (!w.getGameplayConfig().getWorldConfig().isBlockPlacementAllowed())
             return "this world does not allow placing blocks";
+        TitanSpecies kNew = TitanSpecies.of(s.type);
+        int gNew = kNew != null ? kNew.estimatedGridCount(s.lost) : 14;
+        Nest nest = nests.get(w);
+        if (nest != null) {
+            for (SleeperRecord other : nest.all) {
+                if (other == s || other.name.equals(s.name)) continue;
+                TitanSpecies kOther = TitanSpecies.of(other.type);
+                int gOther = kOther != null ? kOther.estimatedGridCount(other.lost) : 14;
+                if (gNew + gOther > ChunkGridBudget.DEBRIS_TOTAL_CAP) {
+                    double dist = Math.hypot(other.ox - s.ox, other.oz - s.oz);
+                    if (dist < 260.0) {
+                        return String.format(
+                                "too close (%.0f blocks) to heavy sleeper %s (%d+%d > %d grids;"
+                                        + " needs 260 blocks)",
+                                dist, other.name, gNew, gOther, ChunkGridBudget.DEBRIS_TOTAL_CAP);
+                    }
+                }
+            }
+        }
         Eye eye = new Eye(w);
         if (s.natural || s.base == null) {
             if (eye.at(s.ox, s.oy, s.oz)) {
@@ -1097,16 +1118,69 @@ public final class SleepingTitanManager {
 
     private static void wake(World w, SleeperRecord s, String why, Consumer<String> reply) {
         if (s.busy || clock < s.retry) return;
+        TitanSpecies kind = TitanSpecies.of(s.type);
+        int needed = kind != null ? kind.estimatedGridCount(s.lost) : 14;
+        Vector3d pos = new Vector3d(s.ox, s.oy, s.oz);
+        ChunkGridBudget.Reservation res =
+                ChunkGridBudget.tryReserveTitan(w, pos, 32.0 * s.scale, needed, s.name);
+        if (res == null) {
+            ChunkGridBudget.Snapshot snap = ChunkGridBudget.snapshotAt(w, pos, 32.0 * s.scale);
+            if (snap.nonDebrisTotal() + needed <= ChunkGridBudget.SAFE_TOTAL_CAP) {
+                ChunkGridBudget.requestFlushForWake(w, pos, needed);
+                s.retry = clock + 45;
+                TitanEngine.log(
+                        "wake "
+                                + s.name
+                                + " deferred 1.5s for pre-wake debris flush ("
+                                + ChunkGridBudget.format(w)
+                                + ")");
+                return;
+            }
+            if (ActiveTitanStore.tryEvictFor(w, pos, needed, false)) {
+                s.retry = clock + 90;
+                TitanEngine.log(
+                        "wake "
+                                + s.name
+                                + " deferred 3s while idle Titan parks ("
+                                + ChunkGridBudget.format(w)
+                                + ")");
+                return;
+            }
+            s.retry = clock + 150;
+            String msg =
+                    s.name
+                            + " stays asleep (32-grid budget full: "
+                            + ChunkGridBudget.format(w)
+                            + ", needs "
+                            + needed
+                            + ")";
+            TitanEngine.log("wake " + msg);
+            reply.accept(msg);
+            return;
+        }
         s.busy = true;
         s.hits = 0;
         s.stirs = false;
-        TitanSpecies kind = TitanSpecies.of(s.type);
         if (kind != null && kind.wakes() == null) {
             TitanEngine.log("wake " + s.name + " (natural " + kind.id() + "): " + why);
-            NaturalWake.erupt(w, s, why, reply);
+            NaturalWake.erupt(
+                    w,
+                    s,
+                    why,
+                    m -> {
+                        ChunkGridBudget.releaseReservation(res);
+                        reply.accept(m);
+                    });
             return;
         }
-        WakeSequenceRunner r = new WakeSequenceRunner(w, s, reply);
+        WakeSequenceRunner r =
+                new WakeSequenceRunner(
+                        w,
+                        s,
+                        m -> {
+                            ChunkGridBudget.releaseReservation(res);
+                            reply.accept(m);
+                        });
         runs.add(r);
         TitanEngine.log("wake " + s.name + ": " + why);
         r.begin();

@@ -13,11 +13,13 @@ import com.kingtalon23.titans.body.FlyingBody;
 import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.body.SerpentBody;
 import com.kingtalon23.titans.combat.TitanCombatController;
+import com.kingtalon23.titans.core.ChunkGridBudget;
 import com.kingtalon23.titans.core.SafeExecutor;
 import com.kingtalon23.titans.core.TitanEngine;
 import com.kingtalon23.titans.core.TitanPart;
 import com.kingtalon23.titans.core.TitanSpawner;
 import com.kingtalon23.titans.core.TitanSpecies;
+import com.kingtalon23.titans.core.TitanTamingManager;
 import com.kingtalon23.titans.shape.SerpentineShape;
 import com.kingtalon23.titans.shape.TitanShape;
 import com.kingtalon23.titans.shape.TitanSkin;
@@ -71,6 +73,7 @@ public final class ActiveTitanStore {
         long rouseAt;
         transient boolean rouse;
         transient long still, up;
+        transient long evictedUntil;
     }
 
     private static final class WorldTitanRegistry {
@@ -493,7 +496,16 @@ public final class ActiveTitanStore {
                     }
                     boolean all = d.beat % 90 == 0, change = false;
                     List<Near> near = d.all.isEmpty() ? List.of() : near(w);
-                    for (ActiveTitanRecord r : d.all) {
+                    List<ActiveTitanRecord> ordered = new ArrayList<>(d.all);
+                    if (!near.isEmpty()) {
+                        ordered.sort(
+                                java.util.Comparator.comparingDouble(r ->
+                                        near.stream()
+                                                .mapToDouble(n -> n.dist(r.x, r.y, r.z))
+                                                .min()
+                                                .orElse(1e9)));
+                    }
+                    for (ActiveTitanRecord r : ordered) {
                         if (r.root == null) {
                             if (r.parked && ParkedTitanStore.rec(w, r.what.name) == null) {
                                 r.parked = r.rouse = false;
@@ -503,6 +515,7 @@ public final class ActiveTitanStore {
                                                 + " stopped while it was awake): it comes back as"
                                                 + " itself");
                             }
+                            if (SleepingTitanManager.clock < r.evictedUntil && !r.rouse) continue;
                             if (r.parked && !r.rouse) {
                                 boolean by = false;
                                 if (r.rouseAt == Long.MAX_VALUE)
@@ -512,6 +525,18 @@ public final class ActiveTitanStore {
                                                         < SleepingTitanManager.breaksOut(r.what)
                                                                 + r.reach;
                                 if (SleepingTitanManager.clock < r.rouseAt && !by) continue;
+                                TitanSpecies rk = TitanSpecies.of(r.what.type);
+                                int need = rk != null ? rk.estimatedGridCount(r.what.lost) : 14;
+                                if (TitanTamingManager.isBonded(w, r.what.name)
+                                        && ChunkGridBudget.snapshotAt(
+                                                                        w,
+                                                                        new Vector3d(r.x, r.y, r.z),
+                                                                        32.0 * r.what.scale)
+                                                                .total()
+                                                        + need
+                                                > ChunkGridBudget.SAFE_TOTAL_CAP) {
+                                    continue;
+                                }
                                 r.rouse = true;
                             }
                             if (!r.coming
@@ -519,6 +544,21 @@ public final class ActiveTitanStore {
                                     && SleepingTitanManager.clock > d.wait
                                     && (TitanEngine.parts.isEmpty() || TitanEngine.world == w)
                                     && comes(r, near)) {
+                                TitanSpecies rk = TitanSpecies.of(r.what.type);
+                                int need = rk != null ? rk.estimatedGridCount(r.what.lost) : 14;
+                                Vector3d spot = new Vector3d(r.x, r.y, r.z);
+                                ChunkGridBudget.Snapshot snap =
+                                        ChunkGridBudget.snapshotAt(w, spot, 32.0 * r.what.scale);
+                                if (snap.total() + need > ChunkGridBudget.SAFE_TOTAL_CAP) {
+                                    if (snap.nonDebrisTotal() + need
+                                            <= ChunkGridBudget.SAFE_TOTAL_CAP) {
+                                        ChunkGridBudget.requestFlushForWake(w, spot, need);
+                                    } else if (r.rouse
+                                            || TitanTamingManager.isBonded(w, r.what.name)) {
+                                        tryEvictFor(w, spot, need, false);
+                                    }
+                                    continue;
+                                }
                                 d.wait = SleepingTitanManager.clock + 30;
                                 if (r.parked) ParkedTitanStore.read(w, r.what.name);
                                 back(w, d, r);
@@ -547,6 +587,20 @@ public final class ActiveTitanStore {
                             change = true;
                             continue;
                         }
+                        if (r.root.following != null && r.root.walker != null) {
+                            ChunkGridBudget.Snapshot snap =
+                                    ChunkGridBudget.snapshotAt(w, r.root.pos, 32.0 * r.what.scale);
+                            if (snap.total() >= ChunkGridBudget.SAFE_TOTAL_CAP) {
+                                if (!tryEvictFor(w, r.root.pos, 12, false)) {
+                                    r.root.following = null;
+                                    r.root.walker.halt();
+                                    logRecord(
+                                            r,
+                                            "halts at the 32-grid boundary (park another Titan to"
+                                                    + " bring them closer)");
+                                }
+                            }
+                        }
                         watched(r, near);
                         if (all) syncTransform(r);
                         ParkedTitanStore.watch(w, r);
@@ -555,6 +609,68 @@ public final class ActiveTitanStore {
                     }
                     if (change) saveWorld(w, d);
                 });
+    }
+
+    public static void watchdogTick(World w) {
+        WorldTitanRegistry d = dens.get(w);
+        if (d == null || d.all.size() < 2) return;
+        for (ChunkGridBudget.Viewer v : ChunkGridBudget.viewers(w)) {
+            ChunkGridBudget.Snapshot s = ChunkGridBudget.snapshotForViewer(w, v);
+            if (s.total() > ChunkGridBudget.SAFE_TOTAL_CAP) {
+                if (s.debrisTotal() > 0) {
+                    ChunkGridBudget.retireOneDebris(w, true);
+                } else {
+                    tryEvictFor(w, v.pos(), s.total() - ChunkGridBudget.SAFE_TOTAL_CAP + 2, true);
+                }
+                return;
+            }
+        }
+    }
+
+    static boolean isProtectedFromEviction(World w, ActiveTitanRecord r, boolean emergency) {
+        if (r.root == null || r.parked || r.root.waking != null || r.root.dying != null)
+            return true;
+        if (TitanEngine.ticks - r.root.lastCombatTick < 900) return true;
+        if (!emergency && TitanEngine.ticks - r.root.createdTick < 1350) return true;
+        if (r.root.fight != null && r.root.fight.busy()) return true;
+        if (r.root.following != null && !emergency) return true;
+        return false;
+    }
+
+    public static boolean tryEvictFor(
+            World w, Vector3d newcomerPos, int neededGrids, boolean emergency) {
+        WorldTitanRegistry d = dens.get(w);
+        if (d == null) return false;
+        List<ChunkGridBudget.Viewer> viewers = ChunkGridBudget.viewers(w);
+        double newcomerMinDist =
+                viewers.stream().mapToDouble(v -> v.pos().distance(newcomerPos)).min().orElse(0.0);
+        ActiveTitanRecord victim = null;
+        double bestScore = -1e18;
+        for (ActiveTitanRecord r : d.all) {
+            if (r.root == null || isProtectedFromEviction(w, r, emergency)) continue;
+            double vDist =
+                    viewers.stream()
+                            .mapToDouble(v -> v.pos().distance(r.root.pos))
+                            .min()
+                            .orElse(999.0);
+            if (!emergency
+                    && vDist < newcomerMinDist + 48.0
+                    && !TitanTamingManager.isBonded(w, r.what.name)) continue;
+            double score = vDist + (TitanTamingManager.isBonded(w, r.what.name) ? 100.0 : 0.0);
+            if (score > bestScore) {
+                bestScore = score;
+                victim = r;
+            }
+        }
+        if (victim == null) return false;
+        victim.evictedUntil = SleepingTitanManager.clock + 900;
+        if (!emergency && ParkedTitanStore.bakeNow(w, victim.root)) {
+            logRecord(victim, "auto-parked into 0-grid terrain to preserve 32-grid client budget");
+            return true;
+        }
+        away(w, victim, "budget eviction to stay within 32-ChunkGrid client cap");
+        saveWorld(w, d);
+        return true;
     }
 
     public record Near(Vector3d at, Vector3d look, double range) {
@@ -902,7 +1018,6 @@ public final class ActiveTitanStore {
     }
 
     private static void back(World w, WorldTitanRegistry d, ActiveTitanRecord r) {
-        r.coming = true;
         SleeperRecord s = r.what;
         if (TitanFounderPlanner.pending(w, s.name)) {
             logRecord(r, "died afloat and is an island now; it does not come back");
@@ -926,6 +1041,21 @@ public final class ActiveTitanStore {
                 logRecord(r, "is here already");
                 return;
             }
+        int needed = kind.estimatedGridCount(s.lost);
+        ChunkGridBudget.Reservation resToken =
+                ChunkGridBudget.tryReserveTitan(
+                        w, new Vector3d(r.x, r.y, r.z), 32.0 * s.scale, needed, s.name);
+        if (resToken == null) {
+            logRecord(
+                    r,
+                    "deferred streaming back ("
+                            + ChunkGridBudget.format(w)
+                            + ", needs "
+                            + needed
+                            + ")");
+            return;
+        }
+        r.coming = true;
         int gen = SleepingTitanManager.generation;
         long t0 = System.nanoTime();
         StringBuilder note = new StringBuilder();
@@ -947,12 +1077,18 @@ public final class ActiveTitanStore {
                         })
                 .whenCompleteAsync(
                         SafeExecutor.done((res, err) -> {
-                            if (gen != SleepingTitanManager.generation || !d.all.contains(r))
+                            if (gen != SleepingTitanManager.generation || !d.all.contains(r)) {
+                                r.coming = false;
+                                ChunkGridBudget.releaseReservation(resToken);
                                 return;
+                            }
                             if (err != null) {
+                                r.coming = false;
+                                ChunkGridBudget.releaseReservation(resToken);
                                 logRecord(r, "could not be grown again: " + err);
                                 return;
                             }
+                            ChunkGridBudget.refreshReservation(resToken);
                             boolean swims = swims(r),
                                     beds =
                                             r.bed != null
@@ -1025,7 +1161,11 @@ public final class ActiveTitanStore {
                                     b,
                                     () -> {
                                         if (gen != SleepingTitanManager.generation
-                                                || !d.all.contains(r)) return;
+                                                || !d.all.contains(r)) {
+                                            r.coming = false;
+                                            ChunkGridBudget.releaseReservation(resToken);
+                                            return;
+                                        }
                                         r.whole = whole;
                                         if (flies(r))
                                             TitanEngine.enliven(

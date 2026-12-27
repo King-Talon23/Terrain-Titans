@@ -31,7 +31,7 @@ import java.util.Random;
 import java.util.function.Consumer;
 
 public final class BlockEntityPool {
-    public static final int POOL_CAP = 96;
+    public static final int POOL_CAP = 128;
     private static final int REST_TICKS_TO_BAKE = 45;
     private static final int REST_TICKS_TO_EXPIRE = 180;
     private static final int MAX_CHIP_AGE = 360;
@@ -93,6 +93,15 @@ public final class BlockEntityPool {
         int n = 0;
         for (Shard s : all) if (s.w == w && !s.dead) n++;
         return n;
+    }
+
+    static int recommendedBurstCap(World w, int desired) {
+        if (desired <= 1) return desired;
+        int active = count(w);
+        if (active < 40) return desired;
+        if (active < 72) return Math.max(3, desired / 2);
+        if (active < 100) return Math.max(2, desired / 4);
+        return Math.max(1, desired / 6);
     }
 
     static List<Shard> activeFor(World w) {
@@ -168,6 +177,11 @@ public final class BlockEntityPool {
 
     public static void writeAndMaintain(World w, Store<EntityStore> es) {
         if (all.isEmpty()) return;
+        int active = count(w);
+        int restBake = active >= 84 ? 12 : active >= 48 ? 24 : REST_TICKS_TO_BAKE;
+        int restExpire = active >= 84 ? 30 : active >= 48 ? 75 : REST_TICKS_TO_EXPIRE;
+        int maxStone = active >= 84 ? 240 : active >= 48 ? 480 : MAX_STONE_AGE;
+        int maxChip = active >= 84 ? 90 : active >= 48 ? 180 : MAX_CHIP_AGE;
         Iterator<Shard> it = all.iterator();
         while (it.hasNext()) {
             Shard s = it.next();
@@ -188,15 +202,13 @@ public final class BlockEntityPool {
                 s.resting = false;
             }
 
-            if (s.bakeOnRest
-                    && (s.restTicks >= REST_TICKS_TO_BAKE || s.ageTicks >= MAX_STONE_AGE)) {
+            if (s.bakeOnRest && (s.restTicks >= restBake || s.ageTicks >= maxStone)) {
                 bakeToWorld(s);
                 destroyShard(s, es);
                 it.remove();
                 continue;
             }
-            if (!s.bakeOnRest
-                    && (s.restTicks >= REST_TICKS_TO_EXPIRE || s.ageTicks >= MAX_CHIP_AGE)) {
+            if (!s.bakeOnRest && (s.restTicks >= restExpire || s.ageTicks >= maxChip)) {
                 destroyShard(s, es);
                 it.remove();
                 continue;
@@ -219,6 +231,8 @@ public final class BlockEntityPool {
             int cy = by + dy;
             if (isAir(s.w, bx, cy, bz) && !isAir(s.w, bx, cy - 1, bz)) {
                 WorldBlockEditor.setBlockSilent(s.w, bx, cy, bz, s.blockId);
+                JoltPhysicsWorld.markDirty(s.w, bx, cy, bz);
+                DebrisSettlementHandler.markRubble(s.w, bx, cy, bz, s.blockId);
                 return;
             }
         }
@@ -229,6 +243,8 @@ public final class BlockEntityPool {
                 int cy = by + dy;
                 if (isAir(s.w, nx, cy, nz) && !isAir(s.w, nx, cy - 1, nz)) {
                     WorldBlockEditor.setBlockSilent(s.w, nx, cy, nz, s.blockId);
+                    JoltPhysicsWorld.markDirty(s.w, nx, cy, nz);
+                    DebrisSettlementHandler.markRubble(s.w, nx, cy, nz, s.blockId);
                     return;
                 }
             }
@@ -256,7 +272,8 @@ public final class BlockEntityPool {
             if (scoreS > scoreV) victim = s;
         }
         if (victim != null) {
-            if (victim.bakeOnRest && victim.resting) bakeToWorld(victim);
+            if (victim.bakeOnRest && (victim.resting || victim.vel.lengthSquared() < 1.5))
+                bakeToWorld(victim);
             destroyShard(victim, es);
             all.remove(victim);
         }

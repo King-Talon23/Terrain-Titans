@@ -111,9 +111,10 @@ public final class MammothWalker extends TitanBody {
                     new Limb(
                             upper,
                             lower,
-                            bone.apply(name + "_foot"),
-                            new Vector3d(),
-                            -2.7 * g.scale,
+                            null,
+                            new Vector3d(
+                                    p[2].x() - p[1].x(), p[2].y() - p[1].y(), p[2].z() - p[1].z()),
+                            0,
                             -3.4 * g.scale,
                             3.4 * g.scale,
                             3.3 * g.scale);
@@ -122,7 +123,7 @@ public final class MammothWalker extends TitanBody {
             member =
                     new Member(
                             (side > 0 ? "left " : "right ") + (front ? "fore" : "hind") + " leg",
-                            new Bone[] {upper, lower, limb.end},
+                            new Bone[] {upper, lower},
                             limb,
                             side,
                             true,
@@ -139,10 +140,10 @@ public final class MammothWalker extends TitanBody {
     final MammothShape g;
     final double s, q, high, lieHigh;
     private final Leg[] legs = new Leg[4];
-    private final Bone[] trunk = new Bone[4];
+    private final Bone[] trunk = new Bone[MammothShape.TRUNK.length];
     private final Bone tuskL, tuskR;
     private final Map<String, Bone> bones = new LinkedHashMap<>();
-    private final Vector3d[] trunkRest = new Vector3d[4];
+    private final Vector3d[] trunkRest = new Vector3d[MammothShape.TRUNK.length];
     private final Vector3d trunkTip, tuskTipL, tuskTipR;
     private final Map<String, Quaterniond> sleepPose = new HashMap<>();
     private final List<Member> members = new ArrayList<>();
@@ -192,7 +193,7 @@ public final class MammothWalker extends TitanBody {
         high = h / 4;
         lieHigh = (g.bodyY - g.belly - MammothBed.SINK) * s;
         List<TitanShape.V> t = g.trunk();
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < trunk.length; i++) {
             trunk[i] = bone.apply(MammothShape.TRUNK[i]);
             trunkRest[i] =
                     new Vector3d(
@@ -200,7 +201,7 @@ public final class MammothWalker extends TitanBody {
                             t.get(i + 1).y() - t.get(i).y(),
                             t.get(i + 1).z() - t.get(i).z());
         }
-        trunkTip = new Vector3d(trunkRest[3]);
+        trunkTip = new Vector3d(trunkRest[trunk.length - 1]);
         members.add(new Member("trunk", trunk.clone(), null, 0, false, true));
         tuskL = bone.apply("tusk_l");
         tuskR = bone.apply("tusk_r");
@@ -403,11 +404,11 @@ public final class MammothWalker extends TitanBody {
     }
 
     public boolean hasTrunk() {
-        return trunk[1].alive();
+        return trunk[0].alive();
     }
 
     public boolean hasTrunkTip() {
-        return trunk[3].alive();
+        return trunk[trunk.length - 1].alive();
     }
 
     boolean tusk(int side) {
@@ -437,7 +438,7 @@ public final class MammothWalker extends TitanBody {
     }
 
     public Vector3d trunkTip() {
-        Bone b = trunk[3];
+        Bone b = trunk[trunk.length - 1];
         return b.rot.transform(new Vector3d(trunkTip)).add(b.pos);
     }
 
@@ -468,16 +469,16 @@ public final class MammothWalker extends TitanBody {
 
     public double trunkReach(Vector3d p) {
         double best = 1e9;
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < trunk.length; i++)
             if (trunk[i].alive()) {
                 Vector3d a = trunk[i].pos,
                         b =
-                                i < 3 && trunk[i + 1].alive()
+                                i + 1 < trunk.length && trunk[i + 1].alive()
                                         ? trunk[i + 1].pos
                                         : trunk[i].rot
                                                 .transform(new Vector3d(trunkRest[i]))
                                                 .add(trunk[i].pos);
-                best = Math.min(best, CombatMoveSelector.toSegment(p, a, b) - (2.4 - 0.25 * i) * s);
+                best = Math.min(best, CombatMoveSelector.toSegment(p, a, b) - (2.4 - 0.5 * i) * s);
             }
         return best;
     }
@@ -1338,8 +1339,10 @@ public final class MammothWalker extends TitanBody {
                 l.upper.follow();
                 l.lower.local.slerp(l.sleepL, low);
                 l.lower.follow();
-                b.end.local.slerp(new Quaterniond(), low);
-                b.end.follow();
+                if (b.end != null) {
+                    b.end.local.slerp(new Quaterniond(), low);
+                    b.end.follow();
+                }
             }
         }
         if (time > nextLook) {
@@ -1449,14 +1452,13 @@ public final class MammothWalker extends TitanBody {
                         * 0.85;
         double effCurl = Math.max(0.28, Math.max(curlUp.x, runCarry));
         double wallTuck = KinematicRig.clamp((effCurl - 0.35) / 0.85, 0, 1);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < trunk.length; i++) {
             Bone b = trunk[i];
             if (!b.alive()) continue;
             double baseDeg =
-                    (i == 0 ? 34 : (i == 1 ? 30 : 32)) * Math.min(effCurl, 0.35)
-                            + (i == 0 ? 54 : (i == 1 ? 44 : (i == 2 ? 46 : 42))) * wallTuck;
+                    (i == 0 ? 48 : 52) * Math.min(effCurl, 0.35) + (i == 0 ? 78 : 74) * wallTuck;
             double curl =
-                    Math.toRadians(5 + 7 * i) * (0.55 + 0.45 * Math.sin(0.8 * t / q + i * 0.7))
+                    Math.toRadians(8 + 14 * i) * (0.55 + 0.45 * Math.sin(0.8 * t / q + i * 1.1))
                             + (a == null ? 0 : a.trunk[i]) * (a == null ? 0 : a.weight)
                             + Math.toRadians(baseDeg) * (1 - low);
             Quaterniond r = new Quaterniond();
@@ -1482,7 +1484,7 @@ public final class MammothWalker extends TitanBody {
             b.local.set(r).slerp(sleepPose.get(MammothShape.TRUNK[i]), low);
             b.follow();
         }
-        if (trunk[3].alive()) {
+        if (trunk[trunk.length - 1].alive()) {
             Vector3d tip = trunkTip();
             double baseGround = pos.y - high;
             double tipG = top(tip.x, tip.z);

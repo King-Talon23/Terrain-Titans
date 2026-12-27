@@ -13,6 +13,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.combat.TitanCombatController;
+import com.kingtalon23.titans.core.ChunkGridBudget;
 import com.kingtalon23.titans.core.SafeExecutor;
 import com.kingtalon23.titans.core.TitanEngine;
 import com.kingtalon23.titans.core.TitanPart;
@@ -904,7 +905,9 @@ final class WakeSequenceRunner implements TitanPart.Moved {
                     "wake " + s.name + ": contents of " + moved + " block(s) moved onto its back");
         int[] left = {1};
         int n = 0;
+        Vector3d wakeSpot = new Vector3d(s.ox, s.oy, s.oz);
         for (TitanRiseSequence.Slab b : up.slabs) {
+            if (ChunkGridBudget.availableDebrisSlots(w, wakeSpot) <= 0) break;
             List<int[]> cells = new ArrayList<>();
             for (int[] c : b.cells)
                 cells.add(new int[] {s.wx(c[0], c[2]), s.oy + c[1], s.wz(c[0], c[2])});
@@ -935,6 +938,7 @@ final class WakeSequenceRunner implements TitanPart.Moved {
         int cn = 0;
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
         for (Clod cl : clods) {
+            if (ChunkGridBudget.availableDebrisSlots(w, wakeSpot) <= 0) break;
             int ax = Integer.MAX_VALUE, ay = ax, az = ax;
             for (int[] c : cl.cells) {
                 ax = Math.min(ax, c[0]);

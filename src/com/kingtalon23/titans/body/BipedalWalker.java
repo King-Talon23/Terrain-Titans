@@ -77,9 +77,7 @@ public class BipedalWalker extends TitanBody {
     }
 
     static final Nums GOLEM = new Nums();
-
-    static final Map<String, Nums> KINDS = new java.util.concurrent.ConcurrentHashMap<>();
-
+    private static final Map<String, Nums> KINDS = new java.util.concurrent.ConcurrentHashMap<>();
     double stride,
             stepSeconds,
             maxStride,
@@ -110,7 +108,7 @@ public class BipedalWalker extends TitanBody {
             tiredSeconds,
             sprintGap;
 
-    void use(Nums n) {
+    private void use(Nums n) {
         stride = n.stride;
         stepSeconds = n.stepSeconds;
         maxStride = n.maxStride;
@@ -142,10 +140,8 @@ public class BipedalWalker extends TitanBody {
         sprintGap = n.sprintGap;
     }
 
-    static final double LEG = 18.6;
-
-    static final double FALL = 36;
-
+    private static final double LEG = 18.6;
+    private static final double FALL = 36;
     public static final double RECHECK = 999;
 
     public enum Mode {
@@ -154,59 +150,44 @@ public class BipedalWalker extends TitanBody {
         CRAWL
     }
 
-    enum Phase {
+    private enum Phase {
         IDLE,
         SHIFT,
         SWING
     }
 
     public final double legLen;
-
+    final boolean hasArms;
     public final Limb legL, legR, armL, armR;
-    final Limb[] legs, arms;
-
+    private final Limb[] legs, arms;
     public final Vector3d pelvis;
-
     public final double restHeight;
-
-    final Random rng;
-
-    final double pace;
-
-    final double phase0, uneven;
-
-    static final double ARM_GAIN = 0.95;
+    private final Random rng;
+    private final double pace;
+    private final double phase0, uneven;
+    private static final double ARM_GAIN = 0.95;
 
     double run;
-
     double tired;
-
     @Nullable public KeyframedAttack action;
-
     public int act;
-
     public double actT, actSway, actEmit;
-
     int actCount;
-
     boolean actJumpLaunched, pendingStomp2;
 
-    double jumpDur() {
+    private double jumpDur() {
         return 1.65 * Math.sqrt(scale);
     }
 
     public Mode mode = Mode.STAND;
-
-    final List<Limb> supports = new ArrayList<>();
-
-    final Vector3d c = new Vector3d();
-
-    double yaw, time, sinceContact = 99, wantV, wantTurn;
-    final Spring level = new Spring(),
+    private final List<Limb> supports = new ArrayList<>();
+    private final Vector3d c = new Vector3d();
+    private double yaw, time, sinceContact = 99, wantV, wantTurn;
+    private final Spring level = new Spring(),
             rests = new Spring(),
             gaze = new Spring(),
             leans = new Spring();
-    final Spring v = new Spring(),
+    private final Spring v = new Spring(),
             turn = new Spring(),
             height = new Spring(),
             ground = new Spring(),
@@ -216,24 +197,17 @@ public class BipedalWalker extends TitanBody {
             calm = new Spring(),
             throttle = new Spring(),
             reachOut = new Spring();
-
-    final Spring puff = new Spring();
-
-    double panting;
-
-    final KinematicRig.Curve side = new KinematicRig.Curve();
-
-    Phase phase = Phase.IDLE;
-
-    Limb stepping, last;
-
-    @Nullable Limb landing;
-
-    double air, stance = 1, ran;
-    double t, shiftTime, swingTime, nextShift, wait, sinceCheck;
-    boolean planned, first = true, hurry, unchecked;
-    int stuck, roundSteps;
-    double round, stuckAt;
+    private final Spring puff = new Spring();
+    private double panting;
+    private final KinematicRig.Curve side = new KinematicRig.Curve();
+    private Phase phase = Phase.IDLE;
+    private Limb stepping, last;
+    @Nullable private Limb landing;
+    private double air, stance = 1, ran;
+    private double t, shiftTime, swingTime, nextShift, wait, sinceCheck;
+    private boolean planned, first = true, hurry, unchecked;
+    private int stuck, roundSteps;
+    private double round, stuckAt;
 
     public static void load() {
         try (InputStream in = BipedalWalker.class.getResourceAsStream("/titans/gait.json")) {
@@ -334,7 +308,7 @@ public class BipedalWalker extends TitanBody {
                 });
     }
 
-    static double num(JsonObject o, String k, double d) {
+    private static double num(JsonObject o, String k, double d) {
         return MoveLibrary.num(o, k, d);
     }
 
@@ -343,9 +317,8 @@ public class BipedalWalker extends TitanBody {
         hurry = true;
     }
 
-    final Vector3d reel = new Vector3d();
-
-    double reelAt = 1, reelFor = 1;
+    private final Vector3d reel = new Vector3d();
+    private double reelAt = 1, reelFor = 1;
 
     @Override
     public double reels(Vector3d way, double blocks) {
@@ -372,10 +345,10 @@ public class BipedalWalker extends TitanBody {
         return reelFor;
     }
 
-    int reelSteps = 2;
+    private int reelSteps = 2;
 
     @Nullable
-    Limb catches(@Nullable Limb just) {
+    private Limb catches(@Nullable Limb just) {
         if (reelAt >= reelFor || reelSteps >= 2 || mode != Mode.STAND || supports.size() < 2)
             return null;
         Limb a = supports.get(0), b = supports.get(1);
@@ -384,11 +357,11 @@ public class BipedalWalker extends TitanBody {
         return left > 0 == a.upper.offset.x > 0 ? a : b;
     }
 
-    static double given(double u) {
+    private static double given(double u) {
         return KinematicRig.ease(Math.pow(u, 0.65));
     }
 
-    void reel(double dt) {
+    private void reel(double dt) {
         if (reelAt >= reelFor) return;
         double was = given(reelAt / reelFor);
         reelAt = Math.min(reelFor, reelAt + dt);
@@ -409,10 +382,11 @@ public class BipedalWalker extends TitanBody {
     public BipedalWalker(TitanShape g, Function<String, Bone> bone, long seed) {
         super(g, bone, "head");
         use(nums(g.kind));
+        hasArms = partOrNull(g, "arm_l_upper") != null && partOrNull(g, "arm_r_upper") != null;
         legL = leg(g, bone, "l");
         legR = leg(g, bone, "r");
-        armL = arm(g, bone, "l");
-        armR = arm(g, bone, "r");
+        armL = arm(g, bone, "l", root);
+        armR = arm(g, bone, "r", root);
         legs = new Limb[] {legL, legR};
         arms = new Limb[] {armL, armR};
         legLen = (legL.len + legR.len) / 2;
@@ -430,12 +404,17 @@ public class BipedalWalker extends TitanBody {
         hands = new HandPlacementController(this);
     }
 
-    static TitanShape.Part part(TitanShape g, String name) {
+    private static TitanShape.Part part(TitanShape g, String name) {
         for (TitanShape.Part q : g.parts) if (q.name.equals(name)) return q;
         throw new IllegalArgumentException(name);
     }
 
-    static Limb leg(TitanShape g, Function<String, Bone> bone, String sd) {
+    private static @Nullable TitanShape.Part partOrNull(TitanShape g, String name) {
+        for (TitanShape.Part q : g.parts) if (q.name.equals(name)) return q;
+        return null;
+    }
+
+    private static Limb leg(TitanShape g, Function<String, Bone> bone, String sd) {
         TitanShape.Part f = part(g, "leg_" + sd + "_foot");
         TitanShape.V j = g.joint(f);
         double lo = 99, hi = -99, w = 0;
@@ -456,8 +435,25 @@ public class BipedalWalker extends TitanBody {
                 w);
     }
 
-    static Limb arm(TitanShape g, Function<String, Bone> bone, String sd) {
-        TitanShape.Part f = part(g, "arm_" + sd + "_lower");
+    private static Limb arm(TitanShape g, Function<String, Bone> bone, String sd, Bone root) {
+        TitanShape.Part f = partOrNull(g, "arm_" + sd + "_lower");
+        if (f == null) {
+            Bone u =
+                    new Bone(
+                            "arm_" + sd + "_upper",
+                            root,
+                            new Vector3d(sd.equals("l") ? 1 : -1, 0, 0),
+                            new Quaterniond(),
+                            () -> false);
+            Bone l =
+                    new Bone(
+                            "arm_" + sd + "_lower",
+                            u,
+                            new Vector3d(0, -1, 0.2),
+                            new Quaterniond(),
+                            () -> false);
+            return new Limb(u, l, null, new Vector3d(0, -1, -0.2), 0, 0, 0, 1);
+        }
         TitanShape.V j = g.joint(f);
         int lo = TitanShape.bounds(f)[1];
         double x = 0, z = 0, n = 0;
@@ -478,10 +474,11 @@ public class BipedalWalker extends TitanBody {
                 2 * g.scale);
     }
 
-    static void armRoom(TitanShape g, Limb l, String sd) {
-        TitanShape.Part torso = g.parts.get(0),
-                ua = part(g, "arm_" + sd + "_upper"),
-                fa = part(g, "arm_" + sd + "_lower");
+    private static void armRoom(TitanShape g, Limb l, String sd) {
+        TitanShape.Part ua = partOrNull(g, "arm_" + sd + "_upper"),
+                fa = partOrNull(g, "arm_" + sd + "_lower");
+        if (ua == null || fa == null) return;
+        TitanShape.Part torso = g.parts.get(0);
         int rest = cuts(g, torso, ua, fa, 0);
         l.maxForward = l.maxBack = 60;
         for (int a = 3; a <= 60 && l.maxForward == 60; a += 3)
@@ -492,7 +489,7 @@ public class BipedalWalker extends TitanBody {
                 l.maxBack = Math.max(20, a - 3);
     }
 
-    static int cuts(
+    private static int cuts(
             TitanShape g,
             TitanShape.Part torso,
             TitanShape.Part ua,
@@ -520,21 +517,23 @@ public class BipedalWalker extends TitanBody {
         return n;
     }
 
-    List<Member> members;
+    private List<Member> members;
 
     @Override
     public List<Member> members() {
         if (members == null)
             members =
-                    List.of(
-                            member("left leg", legL),
-                            member("right leg", legR),
-                            member("left arm", armL),
-                            member("right arm", armR));
+                    hasArms
+                            ? List.of(
+                                    member("left leg", legL),
+                                    member("right leg", legR),
+                                    member("left arm", armL),
+                                    member("right arm", armR))
+                            : List.of(member("left leg", legL), member("right leg", legR));
         return members;
     }
 
-    static Member member(String what, Limb l) {
+    private static Member member(String what, Limb l) {
         return new Member(
                 what,
                 l.end != null
@@ -568,7 +567,10 @@ public class BipedalWalker extends TitanBody {
 
     @Override
     public boolean whole() {
-        return mode == Mode.STAND && legL.alive() && legR.alive() && (armL.alive() || armR.alive());
+        return mode == Mode.STAND
+                && legL.alive()
+                && legR.alive()
+                && (!hasArms || armL.alive() || armR.alive());
     }
 
     @Override
@@ -672,7 +674,7 @@ public class BipedalWalker extends TitanBody {
                 && noneSwings();
     }
 
-    boolean noneSwings() {
+    private boolean noneSwings() {
         for (Limb l : supports) if (l.swinging || l.loose || l.groundRef == RECHECK) return false;
         return true;
     }
@@ -710,9 +712,8 @@ public class BipedalWalker extends TitanBody {
         planting = 0.3;
     }
 
-    double planting;
-
-    int shuffles;
+    private double planting;
+    private int shuffles;
 
     @Override
     public String stance() {
@@ -939,7 +940,7 @@ public class BipedalWalker extends TitanBody {
         limbs(dt, world);
     }
 
-    void tickAct(double dt, Ground world) {
+    private void tickAct(double dt, Ground world) {
         if (act == 1) {
             double jd = jumpDur(), airDur = 0.50 * jd, hopFwd = 3.0 * scale;
             if (!actJumpLaunched
@@ -1026,7 +1027,7 @@ public class BipedalWalker extends TitanBody {
         }
     }
 
-    void plantWide(Limb l, Ground world) {
+    private void plantWide(Limb l, Ground world) {
         Vector3d to = home(l, c.x, c.z, yaw, 0);
         double side = Math.signum(l.upper.offset.x) * 3.8 * scale;
         to.x += side * Math.cos(yaw);
@@ -1045,7 +1046,7 @@ public class BipedalWalker extends TitanBody {
                 0);
     }
 
-    void choose(double dt) {
+    private void choose(double dt) {
         List<Limb> now = new ArrayList<>();
         if (down <= 0 || mode != Mode.CRAWL && !dropped)
             for (Limb l : legs) if (l.alive()) now.add(l);
@@ -1154,13 +1155,11 @@ public class BipedalWalker extends TitanBody {
         }
     }
 
-    double chestMost;
-
-    double push, bow;
-
+    private double chestMost;
+    private double push, bow;
     final HandPlacementController hands;
 
-    double chest() {
+    private double chest() {
         return KinematicRig.ease(push) * chestMost;
     }
 
@@ -1192,21 +1191,21 @@ public class BipedalWalker extends TitanBody {
         return new double[0];
     }
 
-    static String names(List<Limb> l) {
+    private static String names(List<Limb> l) {
         StringBuilder b = new StringBuilder();
         for (Limb x : l)
             b.append(b.isEmpty() ? "" : ", ").append((x.end != null ? x.end : x.lower).name);
         return b.isEmpty() ? "its belly" : b.toString();
     }
 
-    double stepPace() {
+    private double stepPace() {
         return pace
                 * (mode == Mode.STAND
                         ? KinematicRig.lerp(1, sprintStepSeconds / stepSeconds, run)
                         : mode == Mode.KNEEL ? 1.1 : 1.25);
     }
 
-    double gap() {
+    private double gap() {
         return mode == Mode.STAND
                 ? KinematicRig.lerp(
                         0.35 * stepPace(),
@@ -1215,18 +1214,18 @@ public class BipedalWalker extends TitanBody {
                 : 0.35 * stepPace();
     }
 
-    double sprintSpeed() {
+    private double sprintSpeed() {
         return sprintStride * legLen / LEG / (pace * sprintStepSeconds / stepSeconds);
     }
 
-    double topSpeed() {
+    private double topSpeed() {
         return KinematicRig.lerp(walkSpeed(), sprintSpeed(), mode == Mode.STAND ? run : 0)
                 * (1 - 0.3 * puff.x);
     }
 
-    double learning = 1;
+    private double learning = 1;
 
-    double walkSpeed() {
+    private double walkSpeed() {
         if (supports.isEmpty()) return 0;
         return Math.min(stride * legLen / LEG, maxStride * legLen)
                 / pace
@@ -1235,16 +1234,16 @@ public class BipedalWalker extends TitanBody {
                         : mode == Mode.KNEEL ? 0.45 : supports.size() == 2 ? 0.35 : 0.2);
     }
 
-    double fast() {
+    private double fast() {
         double s = topSpeed();
         return s > 0 ? KinematicRig.clamp(v.x / s, 0, 1) : 0;
     }
 
-    double brake() {
+    private double brake() {
         return topSpeed() / (KinematicRig.lerp(1.6, hasGoal ? 2.6 : 1.7, run) * stepPace());
     }
 
-    double toGoal() {
+    private double toGoal() {
         return Math.hypot(goal.x - c.x, goal.z - c.z);
     }
 
@@ -1254,11 +1253,10 @@ public class BipedalWalker extends TitanBody {
                 : 0;
     }
 
-    final GroundPhysics.State phys = new GroundPhysics.State(4);
+    private final GroundPhysics.State phys = new GroundPhysics.State(4);
+    private double smooth = 1, sinceLook = 9;
 
-    double smooth = 1, sinceLook = 9;
-
-    double smooth(Ground world) {
+    private double smooth(Ground world) {
         double sn = Math.sin(yaw + 0.5 * turn.x),
                 k = Math.cos(yaw + 0.5 * turn.x),
                 reach = 1.6 * legLen + 2.2 * pace * v.x,
@@ -1282,7 +1280,7 @@ public class BipedalWalker extends TitanBody {
 
     static double runsOver = 1.7;
 
-    void gait(double dt, double dist, double err) {
+    private void gait(double dt, double dist, double err) {
         tired -= dt;
         double want = 0, fast = sprintSpeed(), slow = walkSpeed();
         if (sprint
@@ -1311,7 +1309,7 @@ public class BipedalWalker extends TitanBody {
         }
     }
 
-    void steer(double dt, Ground world) {
+    private void steer(double dt, Ground world) {
         learning += (Math.max(0.02, learn.speed()) - learning) * Math.min(1, 3 * dt / pace);
         double dist = toGoal() - stopAt;
         if (mode == Mode.CRAWL && (rolling != null || !flat || push > 0) || bow > 0) moving = false;
@@ -1424,7 +1422,7 @@ public class BipedalWalker extends TitanBody {
         c.z += dz;
     }
 
-    Vector3d home(Limb l, double bx, double bz, double yw, double ahead) {
+    private Vector3d home(Limb l, double bx, double bz, double yw, double ahead) {
         double x, z;
         if (l.end == null && mode == Mode.CRAWL) {
             Vector3d o =
@@ -1446,7 +1444,7 @@ public class BipedalWalker extends TitanBody {
         return new Vector3d(bx + x * k + z * s, 0, bz - x * s + z * k);
     }
 
-    double off(Limb l) {
+    private double off(Limb l) {
         if (l.busy) return 0;
         if (l.groundRef == RECHECK) return 99;
         Vector3d h = home(l, c.x, c.z, yaw, 0);
@@ -1462,7 +1460,7 @@ public class BipedalWalker extends TitanBody {
         return e;
     }
 
-    boolean turning() {
+    private boolean turning() {
         return hasGoal
                 && stopAt > 0
                 && action == null
@@ -1471,7 +1469,7 @@ public class BipedalWalker extends TitanBody {
                                 phase == Phase.IDLE ? faceWithin : Math.min(8, faceWithin * 0.6));
     }
 
-    Limb next(Limb just) {
+    private Limb next(Limb just) {
         if (supports.isEmpty()
                 || dropped
                 || mode == Mode.CRAWL && (!flat || learn.still() || push > 0)) return null;
@@ -1501,11 +1499,11 @@ public class BipedalWalker extends TitanBody {
         return worst != null ? worst : just != null && off(just) > 1.6 * near ? just : null;
     }
 
-    double vary(double k) {
+    private double vary(double k) {
         return 1 + k * (2 * rng.nextDouble() - 1);
     }
 
-    void begin(Limb l) {
+    private void begin(Limb l) {
         stepping = l;
         phase = Phase.SHIFT;
         t = 0;
@@ -1531,16 +1529,16 @@ public class BipedalWalker extends TitanBody {
         if (first) lean(l, shiftTime);
     }
 
-    @Nullable Limb caught;
+    @Nullable private Limb caught;
 
-    double weightShift() {
+    private double weightShift() {
         return KinematicRig.clamp(
                 sway * scale / Math.abs(legL.upper.offset.x + legL.a.x + legL.b.x - pelvis.x),
                 0,
                 0.8);
     }
 
-    void lean(Limb l, double seconds) {
+    private void lean(Limb l, double seconds) {
         double x = 0;
         int n = 0;
         for (Limb o : supports)
@@ -1560,7 +1558,7 @@ public class BipedalWalker extends TitanBody {
                 seconds);
     }
 
-    void step(double dt, Ground world) {
+    private void step(double dt, Ground world) {
         for (Limb l : supports) {
             boolean up = l.swinging && !l.contact;
             l.advance(dt);
@@ -1741,7 +1739,7 @@ public class BipedalWalker extends TitanBody {
         }
     }
 
-    boolean noHold(Limb l, Ground world) {
+    private boolean noHold(Limb l, Ground world) {
         Vector3d h = home(l, c.x, c.z, yaw, 0);
         if (++l.lost <= 3
                 && clear.at(
@@ -1778,7 +1776,7 @@ public class BipedalWalker extends TitanBody {
         return true;
     }
 
-    boolean anyHold;
+    private boolean anyHold;
 
     @Override
     public String notReady() {
@@ -1834,11 +1832,11 @@ public class BipedalWalker extends TitanBody {
         shuffles = 9;
     }
 
-    double knee() {
+    private double knee() {
         return Math.min(0.42 * legLen, climbs() * scale + 3.6);
     }
 
-    void around(Ground world) {
+    private void around(Ground world) {
         if (stuck++ == 0) stuckAt = toGoal();
         learn.did(mode == Mode.CRAWL ? "pull" : "step", false);
         if ((mode != Mode.STAND || stuck > 3) && stuck < 9 && crush.getAsBoolean()) {
@@ -1921,19 +1919,14 @@ public class BipedalWalker extends TitanBody {
         return mode == Mode.CRAWL;
     }
 
-    double spin, spinV;
-    double lieGoal = Math.PI / 2, toppling = 3.4, down, deep = 6, calmFor;
-    boolean flat, dropped;
-
-    @Nullable Roll rolling;
-
-    List<Hull> hulls;
-
-    Vector3d com;
-
-    double needs, front, rear, touchY;
-
-    int sleepy;
+    private double spin, spinV;
+    private double lieGoal = Math.PI / 2, toppling = 3.4, down, deep = 6, calmFor;
+    private boolean flat, dropped;
+    @Nullable private Roll rolling;
+    private List<Hull> hulls;
+    private Vector3d com;
+    private double needs, front, rear, touchY;
+    private int sleepy;
 
     @Override
     public List<Limb> limbs() {
@@ -1989,7 +1982,7 @@ public class BipedalWalker extends TitanBody {
         return head.rot.transform(new Vector3d(0, 5 * scale, 2 * scale)).add(head.pos);
     }
 
-    void com() {
+    private void com() {
         if (com != null) return;
         TitanShape.Part t = shape.parts.get(0);
         TitanShape.V j = shape.joint(t);
@@ -2058,9 +2051,9 @@ public class BipedalWalker extends TitanBody {
         halt();
     }
 
-    static final double BRAKE = 3;
+    private static final double BRAKE = 3;
 
-    void turnOver() {
+    private void turnOver() {
         if (rolling != null) return;
         rolling = new Roll();
         double now = KinematicRig.wrap(spin), least = 1e9;
@@ -2090,7 +2083,7 @@ public class BipedalWalker extends TitanBody {
         }
     }
 
-    void hull(List<Vector3d> out) {
+    private void hull(List<Vector3d> out) {
         if (hulls == null) {
             hulls = new ArrayList<>();
             for (TitanShape.Part q : shape.parts) {
@@ -2145,7 +2138,7 @@ public class BipedalWalker extends TitanBody {
         }
     }
 
-    double need(Ground world, List<Vector3d> pts, Quaterniond q, double x, double z) {
+    private double need(Ground world, List<Vector3d> pts, Quaterniond q, double x, double z) {
         double low = 1e9, sn = Math.sin(yaw), k = Math.cos(yaw);
         Vector3d[] v = new Vector3d[pts.size()];
         for (int i = 0; i < v.length; i++) {
@@ -2174,7 +2167,7 @@ public class BipedalWalker extends TitanBody {
         return needs -= 0.5 * scale;
     }
 
-    Quaterniond turned(double yaw, double spin, KeyframedAttack a) {
+    private Quaterniond turned(double yaw, double spin, KeyframedAttack a) {
         return new Quaterniond()
                 .rotationY(yaw + twist.x + (a == null ? 0 : a.yaw))
                 .rotateX(pitch.x - chest() + learn.pitch + (a == null ? 0 : a.pitch))
@@ -2182,7 +2175,7 @@ public class BipedalWalker extends TitanBody {
                 .rotateY(spin + (a == null ? 0 : a.roll));
     }
 
-    void lie(double dt, Ground world) {
+    private void lie(double dt, Ground world) {
         double q = Math.sqrt(scale);
         com();
         KeyframedAttack a = action;
@@ -2246,14 +2239,14 @@ public class BipedalWalker extends TitanBody {
         root.pos.set(c.x, y, c.z).sub(r.transform(new Vector3d(pelvis)));
     }
 
-    double tips() {
+    private double tips() {
         boolean l = armL.alive(), r = armR.alive();
         return l == r
                 ? l || flat ? 0 : Math.toRadians(uneven < 0 ? -15 : 15)
                 : Math.toRadians(l ? 9 : -9);
     }
 
-    void turn(double dt, Ground world, List<Vector3d> pts, Vector3d rel, double q) {
+    private void turn(double dt, Ground world, List<Vector3d> pts, Vector3d rel, double q) {
         double by = Math.toRadians(8), inertia = 60 * scale * scale + deep * deep;
         double[] e = new double[3];
         Vector3d m0 = turned(yaw, spin, action).transform(new Vector3d(rel));
@@ -2377,7 +2370,7 @@ public class BipedalWalker extends TitanBody {
         }
     }
 
-    void steerRoll(Roll o, double most, double dt) {
+    private void steerRoll(Roll o, double most, double dt) {
         if (o.at == null) return;
         Vector3d m = middle();
         double go = yaw - o.dir * Math.PI / 2,
@@ -2387,15 +2380,15 @@ public class BipedalWalker extends TitanBody {
         yaw = KinematicRig.wrap(yaw + yawRoll * dt);
     }
 
-    double yawRoll;
+    private double yawRoll;
 
-    double left(Roll o) {
+    private double left(Roll o) {
         Vector3d m = middle();
         double go = yaw - o.dir * Math.PI / 2;
         return (o.at.x - m.x) * Math.sin(go) + (o.at.z - m.z) * Math.cos(go);
     }
 
-    Vector3d between() {
+    private Vector3d between() {
         Vector3d m = new Vector3d();
         for (Limb l : supports) {
             Vector3d h = home(l, 0, 0, yaw, 0);
@@ -2404,7 +2397,7 @@ public class BipedalWalker extends TitanBody {
         return supports.isEmpty() ? m.set(c) : m.div(supports.size());
     }
 
-    void backOff(double dt) {
+    private void backOff(double dt) {
         boolean back = round != 0 && Math.abs(goalAngle()) > Math.toRadians(20);
         Vector3d d = back ? between().sub(c.x, 0, c.z) : new Vector3d();
         d.y = 0;
@@ -2414,14 +2407,14 @@ public class BipedalWalker extends TitanBody {
         c.add(away.x * dt, 0, away.z * dt);
     }
 
-    final Vector3d away = new Vector3d();
+    private final Vector3d away = new Vector3d();
 
     @Override
     public double climbs() {
         return maxStepUp * (mode == Mode.CRAWL ? 2.4 : 1);
     }
 
-    double heading(Limb l) {
+    private double heading(Limb l) {
         if (l.end == null) return yaw;
         Vector3d f = l.footRot.transform(new Vector3d(0, 0, 1));
         return Math.atan2(f.x, f.z);
@@ -2498,7 +2491,7 @@ public class BipedalWalker extends TitanBody {
         return s;
     }
 
-    boolean lift(Limb l, Ground world) {
+    private boolean lift(Limb l, Ground world) {
         double T = stepPace();
         boolean moving = this.moving || run > 0.02 && wantV > 0.1 * topSpeed();
         double dist =
@@ -2659,7 +2652,7 @@ public class BipedalWalker extends TitanBody {
         return true;
     }
 
-    double scissor() {
+    private double scissor() {
         if (!legL.support || !legR.support) return 0;
         return KinematicRig.clamp(
                 ((legL.at.x - legR.at.x) * Math.sin(yaw) + (legL.at.z - legR.at.z) * Math.cos(yaw))
@@ -2668,19 +2661,13 @@ public class BipedalWalker extends TitanBody {
                 1.2);
     }
 
-    Ground beyond(Ground world) {
-        return world instanceof Beyond
-                ? world
-                : new Beyond(world, climbs() * scale + 4, () -> started);
-    }
-
-    double under(Ground world) {
+    private double under(Ground world) {
         double y =
                 beyond(world).top(c.x, c.z, mode == Mode.STAND ? height.x - restHeight : ground.x);
         return Double.isNaN(y) ? ground.x : y;
     }
 
-    void body(double dt, Ground world) {
+    private void body(double dt, Ground world) {
         if (mode == Mode.CRAWL) {
             lie(dt, world);
             return;
@@ -3058,7 +3045,7 @@ public class BipedalWalker extends TitanBody {
         root.pos.set(mid.x, soft(y, hard), mid.z).sub(arm);
     }
 
-    double bounce() {
+    private double bounce() {
         if (air <= 0 || mode != Mode.STAND) return 0;
         double full = airSeconds * Math.sqrt(legLen / LEG),
                 g = 8 * hop * scale / (full * full),
@@ -3077,15 +3064,15 @@ public class BipedalWalker extends TitanBody {
                 && !legR.contact;
     }
 
-    static double soft(double a, double b) {
+    private static double soft(double a, double b) {
         if (a > 1e8) return b;
         double k = 0.8, h = KinematicRig.clamp(0.5 + 0.5 * (b - a) / k, 0, 1);
         return KinematicRig.lerp(b, a, h) - k * h * (1 - h);
     }
 
-    final Map<Bone, Double> folds = new java.util.HashMap<>();
+    private final Map<Bone, Double> folds = new java.util.HashMap<>();
 
-    double fold(Limb l, boolean thigh, double dt, Ground world) {
+    private double fold(Limb l, boolean thigh, double dt, Ground world) {
         Bone of = thigh ? l.upper : l.lower;
         double x = folds.getOrDefault(of, 0.0);
         if (mode == Mode.CRAWL || !learn.missing() && x == 0 || !of.alive()) {
@@ -3116,7 +3103,7 @@ public class BipedalWalker extends TitanBody {
         return x;
     }
 
-    void solveClamped(Limb l, Quaterniond face, double wantSwivel, double dt) {
+    private void solveClamped(Limb l, Quaterniond face, double wantSwivel, double dt) {
         if (l.loose) {
             l.solve(face, wantSwivel, dt);
             return;
@@ -3151,7 +3138,7 @@ public class BipedalWalker extends TitanBody {
         }
     }
 
-    void limbs(double dt, Ground world) {
+    private void limbs(double dt, Ground world) {
         double T = stepPace(),
                 om = 5 / T,
                 clock = 2 * Math.PI * (time + phase0) / Math.sqrt(scale),
@@ -3449,6 +3436,12 @@ public class BipedalWalker extends TitanBody {
                 hasGoal
                         ? String.format(", goal %.0f,%.0f (%.0f away)", goal.x, goal.z, toGoal())
                         : "");
+    }
+
+    Ground beyond(Ground world) {
+        return world instanceof Beyond
+                ? world
+                : new Beyond(world, climbs() * scale + 4, () -> started);
     }
 
     @Override

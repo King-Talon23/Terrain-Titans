@@ -26,7 +26,9 @@ import org.joml.Vector3i;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -68,12 +70,35 @@ public final class TitanTamingManager {
         final TitanPart part;
         final List<Vector3i> cells;
         final Set<Long> intact = new java.util.HashSet<>();
+        final Set<Long> roots = new HashSet<>();
         boolean severed;
 
         Shard(TitanPart part, List<Vector3i> cells) {
             this.part = part;
             this.cells = cells;
             for (Vector3i c : cells) intact.add(TitanShape.key(c.x, c.y, c.z));
+            if (part != null && part.blocks != null) {
+                Set<Long> body = new HashSet<>(part.blocks.size());
+                for (TitanPart.Cell bc : part.blocks) {
+                    long bk = TitanShape.key(bc.x(), bc.y(), bc.z());
+                    if (!intact.contains(bk)) body.add(bk);
+                }
+                int[][] dirs = {
+                    {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
+                };
+                for (Vector3i c : cells) {
+                    for (int[] d : dirs) {
+                        if (body.contains(TitanShape.key(c.x + d[0], c.y + d[1], c.z + d[2]))) {
+                            roots.add(TitanShape.key(c.x, c.y, c.z));
+                            break;
+                        }
+                    }
+                }
+            }
+            if (roots.isEmpty() && !cells.isEmpty()) {
+                Vector3i c = cells.get(0);
+                roots.add(TitanShape.key(c.x, c.y, c.z));
+            }
         }
 
         Vector3d worldCenter() {
@@ -231,6 +256,12 @@ public final class TitanTamingManager {
     @Nullable
     static Bond bondOf(World w, TitanPart root) {
         return root == null ? null : bonds(w).get(titanId(root));
+    }
+
+    public static boolean isBonded(World w, String titanName) {
+        if (w == null || titanName == null) return false;
+        Bond b = bonds(w).get(titanName);
+        return b != null && b.ownerUuid != null && !b.ownerUuid.isEmpty();
     }
 
     public static boolean isBondedTo(World w, TitanPart root, UUID player) {
@@ -512,8 +543,51 @@ public final class TitanTamingManager {
         for (Shard sh : shardsOf(root)) {
             if (sh.severed || sh.part != part) continue;
             if (sh.intact.remove(ck)) {
-                int lost = sh.cells.size() - sh.intact.size();
-                if (lost >= 3 || sh.intact.size() <= sh.cells.size() / 2) {
+                Set<Long> connected = new HashSet<>(sh.intact.size());
+                ArrayDeque<Long> q = new ArrayDeque<>();
+                for (long rk : sh.roots) {
+                    if (sh.intact.contains(rk) && connected.add(rk)) q.add(rk);
+                }
+                int[][] dirs = {
+                    {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
+                };
+                while (!q.isEmpty()) {
+                    long cur = q.poll();
+                    int x = TitanShape.kx(cur), y = TitanShape.ky(cur), z = TitanShape.kz(cur);
+                    for (int[] d : dirs) {
+                        long nk = TitanShape.key(x + d[0], y + d[1], z + d[2]);
+                        if (sh.intact.contains(nk) && connected.add(nk)) q.add(nk);
+                    }
+                }
+                if (connected.size() < sh.intact.size()) {
+                    Set<Long> dropKeys = new HashSet<>();
+                    for (long k : sh.intact) if (!connected.contains(k)) dropKeys.add(k);
+                    sh.intact.retainAll(connected);
+                    if (part.grid != null && part.blocks != null) {
+                        for (long dk : dropKeys) {
+                            int dx = TitanShape.kx(dk),
+                                    dy = TitanShape.ky(dk),
+                                    dz = TitanShape.kz(dk);
+                            Ref<ChunkStore> sec = part.sectionAt(dx, dy, dz);
+                            if (sec != null)
+                                BlockOperations.setBlock(
+                                        part.grid,
+                                        sec,
+                                        dx,
+                                        dy,
+                                        dz,
+                                        0,
+                                        BlockType.EMPTY,
+                                        0,
+                                        0,
+                                        BlockReleaseQueue.SILENT);
+                        }
+                        part.blocks.removeIf(
+                                c -> dropKeys.contains(TitanShape.key(c.x(), c.y(), c.z())));
+                        part.marked = true;
+                    }
+                }
+                if (sh.intact.size() <= sh.cells.size() / 2) {
                     severShard(w, root, sh, who);
                 } else {
                     Store<EntityStore> es = w.getEntityStore().getStore();

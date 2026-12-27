@@ -169,27 +169,13 @@ public final class LynxShape extends TitanShape implements QuadrupedShape {
             lo.rootLen = 0.8;
             lo.rootR = 0.4;
             lo.seat = 0.5;
+            lo.sole = true;
             lo.ell(p(knee), 1.8, 1.8, 1.8);
             lo.cap(p(knee.add(la.mul(0.8))), p(foot.add(new V(0, 2.2, 0))), 1.6, 1.65);
-            Part paw =
-                    part(
-                            n + "_foot",
-                            lo,
-                            foot.add(new V(0, 2.2, 0)),
-                            new V(0, 0, 1),
-                            1.7,
-                            0.4,
-                            1.9,
-                            0.12,
-                            false);
-            paw.rootLen = 0.4;
-            paw.rootR = 0.2;
-            paw.seat = 0.3;
-            paw.sole = true;
-            paw.ell(p(foot.add(new V(0, 1.6, 1.4))), 3.6, 2.0, 4.0);
+            lo.ell(p(foot.add(new V(0, 1.6, 1.4))), 3.6, 2.0, 4.0);
             for (int t = -1; t <= 1; t += 2)
                 for (int u = 0; u < 2; u++)
-                    paw.ell(
+                    lo.ell(
                             p(foot.add(new V(t * (1.0 + 1.1 * u), 1.1, 4.5 - 0.9 * u))),
                             1.35,
                             1.2,
@@ -197,7 +183,7 @@ public final class LynxShape extends TitanShape implements QuadrupedShape {
             if (front)
                 for (int t = -1; t <= 1; t++) {
                     V c0 = foot.add(new V(t * 1.4, 0.8, 5.4)), c1 = c0.add(new V(0, -0.6, 1.2));
-                    paw.cap(p(c0), p(c1), 0.5, 0.4);
+                    lo.cap(p(c0), p(c1), 0.5, 0.4);
                 }
         }
 
@@ -264,7 +250,7 @@ public final class LynxShape extends TitanShape implements QuadrupedShape {
                                 && Math.abs(y - hc.y() + 2.6) < 0.4
                                 && Math.abs(x) < 1.8) a = DARK;
                     } else if (q.name.startsWith("leg_")
-                            && q.name.endsWith("_foot")
+                            && q.name.endsWith("_lower")
                             && y < 1.5
                             && claw(q, z)) a = CLAW;
                     if (a != null) e.setValue(a);
@@ -306,7 +292,7 @@ public final class LynxShape extends TitanShape implements QuadrupedShape {
                                     : y > bodyY + 2.2 ? SNOW : coatAt(x, y, z);
                 else if (q.name.startsWith("leg_"))
                     n =
-                            q.name.endsWith("_foot") && y < 1.5 && claw(q, z)
+                            q.name.endsWith("_lower") && y < 1.5 && claw(q, z)
                                     ? CLAW
                                     : y < 2.8 ? fur : Math.abs(x) < 3.0 ? belly : coatAt(x, y, z);
                 else n = fur;
@@ -338,7 +324,7 @@ public final class LynxShape extends TitanShape implements QuadrupedShape {
                                 && Math.abs(y - ey.y()) < 0.7
                                 && Math.abs(z - ey.z()) < 1.2) n = "Rock_Crystal_Red_Block";
                 } else if (q.name.startsWith("leg_")
-                        && q.name.endsWith("_foot")
+                        && q.name.endsWith("_lower")
                         && y < 1.5
                         && claw(q, z)) {
                     n = "Rock_Volcanic_Cracked_Lava";
@@ -421,7 +407,7 @@ public final class LynxShape extends TitanShape implements QuadrupedShape {
 
     @Override
     public String hornPart(int side) {
-        return side > 0 ? "leg_l1_foot" : "leg_r1_foot";
+        return side > 0 ? "leg_l1_lower" : "leg_r1_lower";
     }
 
     @Override

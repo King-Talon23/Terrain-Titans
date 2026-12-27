@@ -66,7 +66,7 @@ public final class MothShape extends TitanShape {
         Tx = 0.68 * Fx;
         Tz = -27 * depth;
         Hx = 33 * span;
-        cutF = new double[] {5.6, 19, 34, Fx + 4};
+        cutF = new double[] {5.6, 26, Fx + 4};
         fore =
                 smooth(
                         new double[][] {
@@ -112,27 +112,13 @@ public final class MothShape extends TitanShape {
         body.ell(p(0, B, 0), 6.2, 6.4, 8.6);
         body.ell(p(0, B + 2.4, -1.5), 5.0, 4.6, 7.0);
         for (int d = -1; d <= 1; d += 2) body.ell(p(d * 4.4, FY - 1.6, 0.5), 2.8, 2.8, 6.6);
-        Part collar =
-                part(
-                        "neck_1",
-                        body,
-                        new V(0, B + 0.6, 7.4),
-                        new V(0, 0, 1),
-                        3.6,
-                        1.0,
-                        3.8,
-                        0.5,
-                        false);
-        collar.rootLen = 1.0;
-        collar.rootR = 0.6;
-        collar.seat = 0.6;
-        collar.cap(p(0, B + 0.9, 8.0), p(0, B + 0.5, 10.6), 5.4, 4.8);
+        body.cap(p(0, B + 0.9, 8.0), p(0, B + 0.5, 10.6), 5.4, 4.8);
 
         headAt = new V(0, B - 0.4, 14.6);
         Part head =
                 part(
                         "head",
-                        collar,
+                        body,
                         new V(0, B + 0.2, 11.0),
                         new V(0, -0.15, 1).norm(),
                         3.4,
@@ -149,18 +135,13 @@ public final class MothShape extends TitanShape {
             head.ell(p(headAt.add(new V(d * 3.6, 0.2, 0.8))), 2.5, 2.8, 2.6);
         for (int d = -1; d <= 1; d += 2) {
             V j = headAt.add(new V(d * 1.8, 3.4, 1.6)), a = new V(d * 0.42, 0.62, 0.66).norm();
-            Part an = part("antenna_" + (d > 0 ? "l" : "r"), head, j, a, 1.5, 0.8, 1.2, 0.0, false);
-            an.rootLen = 0.6;
-            an.rootR = 0.3;
-            an.seat = 0.3;
-            antenna(an, j, a, d, antL, new Random(seed * 977 + d));
+            antenna(head, j, a, d, antL, new Random(seed * 977 + d));
         }
 
         for (int d = -1; d <= 1; d += 2) {
             final int to = d;
             Part in = body;
-            Part first = null;
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < 2; i++) {
                 double x0 = cutF[i], x1 = cutF[i + 1], zm = mid(fore, x0 + 0.5);
                 Part q =
                         part(
@@ -179,38 +160,29 @@ public final class MothShape extends TitanShape {
                                 new V(d * (x0 + x1) / 2 * S, FY * S, -10 * S),
                                 new V(((x1 - x0) / 2 + 3) * S, 6 * S, 26 * S),
                                 (bx, by, bz) -> foreWing(bx / S, by / S, bz / S) * S));
-                q.only = (x, y, z) -> x * to > 0 && plate(Math.abs(x / S)) == me;
+                if (i == 0) {
+                    q.prims.add(
+                            Prim.form(
+                                    new V(d * (Hx / 2 + 3) * S, HY * S, -16 * S),
+                                    new V((Hx / 2 + 4) * S, 5 * S, 21 * S),
+                                    (bx, by, bz) -> hindWing(bx / S, by / S, bz / S) * S));
+                    q.only =
+                            (x, y, z) ->
+                                    x * to > 0
+                                            && ((y / S >= (FY + HY) * 0.5
+                                                            && plate(Math.abs(x / S)) == 0)
+                                                    || (y / S < (FY + HY) * 0.5
+                                                            && Math.abs(x / S) > 5.8));
+                } else {
+                    q.only = (x, y, z) -> x * to > 0 && plate(Math.abs(x / S)) == me;
+                }
                 q.neckWide = (i == 0 ? 6.0 : 5.0) * S;
                 q.rootLen = 1.0;
                 q.rootR = 0.2;
                 q.seat = i == 0 ? 0.8 : 0.1;
                 q.tallest = (int) Math.round(2 * Math.sqrt(S)) + 1;
-                if (i == 0) first = q;
                 in = q;
             }
-            double hz = mid(hind, 6.0);
-            Part h =
-                    part(
-                            "hindwing_" + (d > 0 ? "l" : "r"),
-                            first,
-                            new V(d * 5.6, HY, hz),
-                            new V(d, 0, 0),
-                            1.5,
-                            1.0,
-                            1.1,
-                            0.0,
-                            false);
-            h.prims.add(
-                    Prim.form(
-                            new V(d * (Hx / 2 + 3) * S, HY * S, -16 * S),
-                            new V((Hx / 2 + 4) * S, 5 * S, 21 * S),
-                            (bx, by, bz) -> hindWing(bx / S, by / S, bz / S) * S));
-            h.only = (x, y, z) -> x * to > 0 && Math.abs(x / S) > 5.8;
-            h.neckWide = 4.0 * S;
-            h.rootLen = 0.8;
-            h.rootR = 0.2;
-            h.seat = 0.2;
-            h.tallest = 1;
         }
 
         V tj = new V(0, B - 1.4, -7.4), back = new V(0, -0.1, -1).norm();
@@ -223,16 +195,11 @@ public final class MothShape extends TitanShape {
             tail.ell(p(0, B - 1.8 - 0.25 * i, z), 5.0 - 0.15 * i, 3.4, 2.4);
         }
         tail.cap(p(0, B - 1.6, -8), p(0, B - 2.6, -20.5), 4.4, 4.0);
-        V tj2 = new V(0, B - 2.8, -21.0);
-        Part tail2 = part("tail_2", tail, tj2, back, 2.6, 1.0, 2.8, 0.3, false);
-        tail2.rootLen = 0.8;
-        tail2.rootR = 0.3;
-        tail2.seat = 0.3;
         for (int i = 0; i < 3; i++) {
             double z = -22.6 - 3.2 * i;
-            tail2.ell(p(0, B - 3.1 - 0.3 * i, z), 4.0 - 0.6 * i, 2.9 - 0.3 * i, 2.2);
+            tail.ell(p(0, B - 3.1 - 0.3 * i, z), 4.0 - 0.6 * i, 2.9 - 0.3 * i, 2.2);
         }
-        tail2.cap(p(0, B - 3.0, -22), p(0, B - 4.0, -31.5), 3.6, 1.4);
+        tail.cap(p(0, B - 3.0, -22), p(0, B - 4.0, -31.5), 3.6, 1.4);
 
         String[][] names = {{"leg_l", "leg_r"}, {"leg_l1", "leg_r1"}, {"leg_l2", "leg_r2"}};
         double[][][] at = {
@@ -248,21 +215,22 @@ public final class MothShape extends TitanShape {
                         ank = mx(at[i][2], d),
                         toe = mx(at[i][3], d);
                 V ua = knee.sub(hip).norm(), la = ank.sub(knee).norm();
-                Part up = part(names[i][k] + "_upper", body, hip, ua, 1.6, 0.8, 1.8, 0.0, false);
-                up.rootLen = 0.8;
-                up.rootR = 0.4;
-                up.seat = 0.4;
-                up.cap(p(hip.add(ua.mul(0.8))), p(knee), 1.9, 1.4);
-                Part lo = part(names[i][k] + "_lower", up, knee, la, 1.5, 0.6, 1.5, 0.0, false);
-                lo.rootLen = 0.6;
-                lo.rootR = 0.2;
-                lo.seat = 0.3;
-                lo.cap(p(knee.add(la.mul(0.6))), p(ank), 1.3, 1.0);
-                for (int sp = 1; sp <= 2; sp++) {
-                    V c = knee.add(ank.sub(knee).mul(0.35 * sp));
-                    lo.cap(p(c), p(c.add(new V(d * 1.2, 0.6, -0.4))), 0.6, 0.5);
-                }
                 if (i == 0) {
+                    Part up =
+                            part(names[i][k] + "_upper", body, hip, ua, 1.6, 0.8, 1.8, 0.0, false);
+                    up.rootLen = 0.8;
+                    up.rootR = 0.4;
+                    up.seat = 0.4;
+                    up.cap(p(hip.add(ua.mul(0.8))), p(knee), 1.9, 1.4);
+                    Part lo = part(names[i][k] + "_lower", up, knee, la, 1.5, 0.6, 1.5, 0.0, false);
+                    lo.rootLen = 0.6;
+                    lo.rootR = 0.2;
+                    lo.seat = 0.3;
+                    lo.cap(p(knee.add(la.mul(0.6))), p(ank), 1.3, 1.0);
+                    for (int sp = 1; sp <= 2; sp++) {
+                        V c = knee.add(ank.sub(knee).mul(0.35 * sp));
+                        lo.cap(p(c), p(c.add(new V(d * 1.2, 0.6, -0.4))), 0.6, 0.5);
+                    }
                     Part ft =
                             part(
                                     names[i][k] + "_foot",
@@ -285,8 +253,9 @@ public final class MothShape extends TitanShape {
                             0.8,
                             0.6);
                 } else {
-                    lo.cap(p(ank), p(toe.add(new V(0, 0.7, 0))), 1.0, 0.8);
-                    lo.sole = true;
+                    body.cap(p(hip), p(knee), 1.9, 1.4);
+                    body.cap(p(knee), p(ank), 1.3, 1.0);
+                    body.cap(p(ank), p(toe.add(new V(0, 0.7, 0))), 1.0, 0.8);
                 }
             }
 
@@ -414,7 +383,7 @@ public final class MothShape extends TitanShape {
     }
 
     int plate(double x) {
-        return x < cutF[1] ? 0 : x < cutF[2] ? 1 : 2;
+        return x < cutF[1] ? 0 : 1;
     }
 
     private double foreWing(double bx, double y, double z) {
@@ -508,6 +477,11 @@ public final class MothShape extends TitanShape {
                 downOpen = !q.vox.containsKey(key(bx, by - 1, bz));
         String n = q.name;
         if (n.startsWith("wing_")) {
+            if (y < (FY + HY) * 0.5) {
+                if (layer == CORE || layer == SUB) return WARM;
+                if (upOpen && y > HY) return hind(ax, z, u);
+                return downOpen ? BLACK : SLATE;
+            }
             if (layer == CORE || layer == SUB) return SLATE;
             if (upOpen && y > FY)
                 return lump(x, z) > 0.5 ? (u > 0.45 ? SLATE : WARM) : fore(ax, z, u);
@@ -523,6 +497,7 @@ public final class MothShape extends TitanShape {
         if (n.startsWith("leg_")) return n.endsWith("_upper") && upOpen ? ASH : BLACK;
         if (n.equals("head")) {
             V h = headAt;
+            if (y > h.y() + 3.0 || Math.abs(x) > 4.6) return BRANCH;
             for (int d = -1; d <= 1; d += 2) {
                 double e =
                         Math.hypot(
@@ -536,6 +511,7 @@ public final class MothShape extends TitanShape {
             if (downOpen && !upOpen) return BLACK;
             return f < 0.28 ? ASH : SLATE;
         }
+        if (Math.abs(x) > 6.4 || y < B - 5.5) return upOpen && y > B - 4 ? ASH : BLACK;
         if (layer == CORE || layer == SUB) return SLATE;
         if (upOpen && (layer == TOP || y > B + 2)) return ASH;
         double t = noise.fbm(x * 0.35, y * 0.5, z * 0.35, 2);

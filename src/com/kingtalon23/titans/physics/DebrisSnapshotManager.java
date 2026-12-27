@@ -9,6 +9,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.body.TitanBody;
+import com.kingtalon23.titans.core.ChunkGridBudget;
 import com.kingtalon23.titans.core.TitanEngine;
 import com.kingtalon23.titans.core.TitanPart;
 import com.kingtalon23.titans.core.TitanSpecies;
@@ -549,14 +550,8 @@ public final class DebrisSnapshotManager {
             windowStart = now;
             emitted = 0;
         }
-        int live = 0;
-        for (TitanPart p : TitanEngine.parts)
-            if (p.name.startsWith("broken")
-                    && (p.entity != null
-                            || p.gridRef != null
-                            || p.state == TitanPart.State.SPAWNING)) live++;
-        if (!canEmit(live + count - 1, TitanEngine.removalCount(), emitted + count - 1))
-            return false;
+        if (emitted + count - 1 >= 4) return false;
+        if (ChunkGridBudget.availableDebrisSlots(TitanEngine.world) < count) return false;
         emitted += count;
         return true;
     }

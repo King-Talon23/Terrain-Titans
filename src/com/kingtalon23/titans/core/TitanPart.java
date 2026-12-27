@@ -3,6 +3,7 @@ package com.kingtalon23.titans.core;
 import static com.kingtalon23.titans.core.TitanEngine.*;
 
 import com.hypixel.hytale.component.Ref;
+import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection;
 import com.hypixel.hytale.server.core.universe.world.storage.ChunkGrid;
 import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
@@ -38,6 +39,39 @@ public final class TitanPart {
         SETTLED
     }
 
+    public enum PartRole {
+        TITAN_CORE,
+        TITAN_TRANSIENT,
+        DEBRIS_HERO,
+        DEBRIS_STANDARD
+    }
+
+    static PartRole inferRole(String name, @Nullable TitanPart parent, int blockCount) {
+        if (parent != null) return PartRole.TITAN_CORE;
+        if (name == null) return PartRole.TITAN_CORE;
+        if (name.startsWith("dtv2_")
+                || name.startsWith("broken")
+                || name.startsWith("felled")
+                || name.startsWith("kicked")
+                || name.startsWith("woke")
+                || name.startsWith("snapped")
+                || name.startsWith("voidshard")
+                || name.startsWith("voidshed")
+                || name.startsWith("stone")
+                || name.startsWith("scree")
+                || name.startsWith("pinlog")
+                || name.startsWith("pinslab")) {
+            return blockCount >= 24 ? PartRole.DEBRIS_HERO : PartRole.DEBRIS_STANDARD;
+        }
+        if (name.contains(".slab")
+                || name.contains(".clod")
+                || name.startsWith("stream")
+                || name.startsWith("thrown")) {
+            return PartRole.TITAN_TRANSIENT;
+        }
+        return PartRole.TITAN_CORE;
+    }
+
     public record Cell(int x, int y, int z, int id, int rot, int filler) {
         public Cell(int x, int y, int z, int id) {
             this(x, y, z, id, 0, 0);
@@ -61,8 +95,12 @@ public final class TitanPart {
     public String className;
     public boolean corrupted;
     public State state = State.SPAWNING;
+    public PartRole role = PartRole.TITAN_CORE;
+    @Nullable World ownerWorld;
+    public long createdTick;
+    public long lastCombatTick = -10000;
     public ChunkGrid grid;
-    public Ref<ChunkStore> gridRef;
+    Ref<ChunkStore> gridRef;
     public final Map<Long, Ref<ChunkStore>> sections = new HashMap<>();
     public int cx = 1, cy = 1, cz = 1;
     public Ref<EntityStore> entity;

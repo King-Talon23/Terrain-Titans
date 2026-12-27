@@ -954,6 +954,52 @@ public record TitanSpecies(
         return this == TURTLE || this == WHALE || this == KRAKEN;
     }
 
+    public int estimatedGridCount() {
+        if (this == CRAB
+                || this == WRECK
+                || this == SCORPION
+                || this == OREBEETLE
+                || this == CINDERCRAB) return 21;
+        if (this == DRAGON
+                || this == VOLCANO
+                || this == VULTURE
+                || this == DRIFTWING
+                || this == MANTIS) return 19;
+        if (this == SPIDER
+                || this == BAT
+                || this == OWL
+                || this == SKYRAY
+                || this == SNAKE
+                || this == LAVAEEL
+                || this == WORM
+                || this == MINESHAFTWURM) return 18;
+        if (this == KRAKEN) return 16;
+        if (this == MAMMOTH
+                || this == TURTLE
+                || this == AMBERTICK
+                || this == HIVEMOTHER
+                || this == DEEPROOT) return 14;
+        if (this == MOTH
+                || this == GEODEDRIFTER
+                || this == LYNX
+                || this == ASHHOUND
+                || this == STINGRAY
+                || this == LIONFISH
+                || this == ANGLER
+                || this == SEAL
+                || this == BIGHORN
+                || this == STAG) return 13;
+        if (this == REX || this == CENTIPEDE) return 11;
+        if (this == WHALE || this == SKYWHALE) return 10;
+        if (this == SANDWICH) return 2;
+        return 12;
+    }
+
+    public int estimatedGridCount(@Nullable String[] lost) {
+        int n = estimatedGridCount();
+        return lost == null ? n : Math.max(1, n - lost.length);
+    }
+
     private static TitanSpecies add(TitanSpecies k) {
         ALL.put(k.id, k);
         return k;

@@ -126,7 +126,7 @@ public final class TerrainImpactHandler {
         return out;
     }
 
-    static volatile byte[] sorts = new byte[0];
+    private static volatile byte[] sorts = new byte[0];
 
     public static int sort(int id) {
         if (id <= 0) return NONE;
@@ -149,7 +149,7 @@ public final class TerrainImpactHandler {
                 : solid && !name.startsWith("Plant_") ? LAND : NONE;
     }
 
-    static final class Feel {
+    private static final class Feel {
         @Nullable volatile int[] skin;
         boolean asked, known;
         final Vector3d pos = new Vector3d();
@@ -567,7 +567,7 @@ public final class TerrainImpactHandler {
         feels.clear();
     }
 
-    static void acts(World w, TitanPart root, Meets m, double s, @Nullable TitanAttack a) {
+    private static void acts(World w, TitanPart root, Meets m, double s, @Nullable TitanAttack a) {
         long t0 = System.nanoTime();
         Store<EntityStore> es = w.getEntityStore().getStore();
         FootstepCrushHandler.Live land = new FootstepCrushHandler.Live(w);
@@ -848,7 +848,7 @@ public final class TerrainImpactHandler {
         }
     }
 
-    static void bites(
+    private static void bites(
             World w,
             TitanPart root,
             Meets m,
@@ -929,7 +929,7 @@ public final class TerrainImpactHandler {
             BurrowController.fells(w, root, s, trees, new Vector3d(at), null, 6, t -> m.trees += t);
     }
 
-    static boolean topplePillar(
+    private static boolean topplePillar(
             World w,
             TitanPart root,
             Meets m,
@@ -974,7 +974,7 @@ public final class TerrainImpactHandler {
         return launchTopple(w, root, m, cells, cutY, by, s);
     }
 
-    static void toppleAbove(
+    private static void toppleAbove(
             World w,
             TitanPart root,
             Meets m,
@@ -1004,7 +1004,7 @@ public final class TerrainImpactHandler {
     }
 
     @Nullable
-    static List<int[]> collectAbove(
+    private static List<int[]> collectAbove(
             World w,
             int sx,
             int sy,
@@ -1504,5 +1504,5 @@ public final class TerrainImpactHandler {
         }
     }
 
-    TerrainImpactHandler() {}
+    private TerrainImpactHandler() {}
 }

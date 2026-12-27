@@ -425,6 +425,25 @@ public final class TitanEngine {
             return null;
         }
         world = w;
+        PartRole role = inferRole(name, parent, blockMap.size());
+        Vector3d spawnPos =
+                parent == null
+                        ? (worldPos == null ? new Vector3d() : worldPos)
+                        : new Vector3d(parent.pos);
+        if (role == PartRole.TITAN_CORE) {
+            ChunkGridBudget.consumeReservation(w, spawnPos);
+        } else if (!ChunkGridBudget.allowUnreservedPart(w, spawnPos, role)) {
+            log(
+                    "BUDGET REFUSED createPart "
+                            + name
+                            + " ("
+                            + role
+                            + ") at "
+                            + formatVector(spawnPos)
+                            + ": "
+                            + ChunkGridBudget.format(w));
+            return null;
+        }
         TitanPart p =
                 new TitanPart(
                         name,
@@ -434,6 +453,9 @@ public final class TitanEngine {
                         blockMap,
                         neck,
                         className);
+        p.role = role;
+        p.ownerWorld = w;
+        p.createdTick = ticks;
         p.cx = cx;
         p.cy = cy;
         p.cz = cz;
@@ -1566,6 +1588,8 @@ public final class TitanEngine {
                 SafeExecutor.on(here, () -> runJobs(here));
             SleepingTitanManager.tick(here, store, dt);
             ActiveTitanStore.tick(here);
+            ActiveTitanStore.watchdogTick(here);
+            ChunkGridBudget.maintain(here);
             WildTitanSpawner.tick(here);
             TitanHomeStore.safe("Hollows.tick", () -> HollowsEventManager.tick(here, store));
             TitanHomeStore.safe(
@@ -2503,22 +2527,42 @@ public final class TitanEngine {
         Ref<EntityStore> e = p.entity;
         Ref<ChunkStore> gr = p.gridRef;
         String gid = p.gridId();
+        World pw = p.ownerWorld != null ? p.ownerWorld : world;
+        Vector3d pos = new Vector3d(p.pos);
         p.entity = null;
         p.sections.clear();
-        if ((e == null || !e.isValid()) && (gr == null || !gr.isValid()))
+        if ((e == null || !e.isValid()) && (gr == null || !gr.isValid())) {
             log(
                     "COULD NOT REMOVE "
                             + p.name
                             + ": neither its entity nor its grid is valid (not loaded?), networkId "
                             + gid);
-        else removals.add(new Removal(p.name, e, gr, gid));
+        } else {
+            boolean dup = false;
+            for (Removal ex : removals) {
+                if ((e != null && e.equals(ex.e())) || (gr != null && gr.equals(ex.gr()))) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) removals.add(new Removal(pw, pos, p.name, e, gr, gid));
+        }
         p.grid = null;
         p.gridRef = null;
+        if (p.role != PartRole.TITAN_CORE && p.state == State.SETTLED) {
+            parts.remove(p);
+            if (p.parent != null) p.parent.children.remove(p);
+        }
         drainRemovals();
     }
 
     record Removal(
-            String name, @Nullable Ref<EntityStore> e, @Nullable Ref<ChunkStore> gr, String gid) {}
+            @Nullable World world,
+            Vector3d pos,
+            String name,
+            @Nullable Ref<EntityStore> e,
+            @Nullable Ref<ChunkStore> gr,
+            String gid) {}
 
     static final java.util.ArrayDeque<Removal> removals = new java.util.ArrayDeque<>();
 
@@ -2539,6 +2583,7 @@ public final class TitanEngine {
             r.e().getStore().removeEntity(r.e(), RemoveReason.REMOVE);
         else if (r.gr() != null && r.gr().isValid())
             r.gr().getStore().removeEntity(r.gr(), RemoveReason.REMOVE);
+        ChunkGridBudget.recordRecentRemoval(r.world(), r.pos());
         log(
                 "removed "
                         + r.name()
@@ -2552,8 +2597,18 @@ public final class TitanEngine {
                         + (removals.isEmpty() ? "" : ", " + removals.size() + " more waiting"));
     }
 
-    public static int removalCount() {
+    static int removalCount() {
         return removals.size();
+    }
+
+    static int removalCountFor(@Nullable World w, @Nullable ChunkGridBudget.Viewer v) {
+        if (v == null && w == null) return removals.size();
+        int n = 0;
+        for (Removal r : removals) {
+            if (w != null && r.world() != null && r.world() != w) continue;
+            if (v == null || v.covers(r.pos().x, r.pos().z, 32.0)) n++;
+        }
+        return n;
     }
 
     static boolean removing() {
@@ -2607,7 +2662,14 @@ public final class TitanEngine {
                         } else if (es.getComponent(e, ChunkGridAttachment.getComponentType())
                                         != null
                                 && !queuedEntities.contains(e)) {
-                            removals.add(new Removal("orphan_grid", e, null, "orphan"));
+                            removals.add(
+                                    new Removal(
+                                            world,
+                                            new Vector3d(),
+                                            "orphan_grid",
+                                            e,
+                                            null,
+                                            "orphan"));
                         }
                     }
                 }

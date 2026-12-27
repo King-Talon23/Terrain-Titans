@@ -174,7 +174,8 @@ public final class KrakenBody extends TitanBody {
     final List<Chain> chains = new ArrayList<>();
     private final Bone[] webs = new Bone[KrakenShape.ARMS];
     private final double[] webAt = new double[KrakenShape.ARMS];
-    private final Bone mantle, beak;
+    private final Bone mantle;
+    @Nullable private final Bone beak;
     private final Vector3d mantleWay;
     private final List<Member> members = new ArrayList<>();
     private final Random rng;
@@ -220,7 +221,9 @@ public final class KrakenBody extends TitanBody {
             }
         }
         mantle = bone.apply("mantle");
-        beak = bone.apply("beak");
+        Bone bk = null;
+        for (TitanShape.Part p : g.parts) if (p.name.equals("beak")) bk = bone.apply("beak");
+        beak = bk;
         TitanShape.V mj = null;
         for (TitanShape.Part p : g.parts) if (p.name.equals("mantle")) mj = g.joint(p);
         mantleWay = new Vector3d(mj.x() - hj.x(), 0, mj.z() - hj.z()).normalize();
@@ -233,7 +236,7 @@ public final class KrakenBody extends TitanBody {
                 members.add(
                         new Member("web " + (i + 1), new Bone[] {webs[i]}, null, 0, false, false));
         members.add(new Member("mantle", new Bone[] {mantle}, null, 0, false, false));
-        members.add(new Member("beak", new Bone[] {beak}, null, 0, false, false));
+        if (beak != null) members.add(new Member("beak", new Bone[] {beak}, null, 0, false, false));
         rng = new Random(seed * 53 + 17);
         learn = new CombatLearning(this, seed);
     }
@@ -442,10 +445,11 @@ public final class KrakenBody extends TitanBody {
     @Override
     public String status() {
         return String.format(
-                "%s, %.1f blocks/s, %d of 8 arms, %d hunting arms, %s",
+                "%s, %.1f blocks/s, %d of %d arms, %d hunting arms, %s",
                 posture(),
                 v,
                 armsLeft(),
+                KrakenShape.ARMS,
                 (clubs[0].whole() ? 1 : 0) + (clubs[1].whole() ? 1 : 0),
                 learn.status());
     }
@@ -457,7 +461,8 @@ public final class KrakenBody extends TitanBody {
     }
 
     public boolean hasClub() {
-        return clubs[0].left() >= clubs[0].n - 1 || clubs[1].left() >= clubs[1].n - 1;
+        return clubs[0].left() >= Math.max(1, clubs[0].n - 1)
+                || clubs[1].left() >= Math.max(1, clubs[1].n - 1);
     }
 
     Vector3d world(Vector3d b) {
@@ -491,7 +496,7 @@ public final class KrakenBody extends TitanBody {
         Chain c = null;
         double best = 1e9;
         for (Chain x : clubs)
-            if (x.left() >= x.n - 1) {
+            if (x.left() >= Math.max(1, x.n - 1)) {
                 double d = Math.abs(KinematicRig.wrap(gap(x) - a));
                 if (d < best) {
                     best = d;
@@ -503,7 +508,10 @@ public final class KrakenBody extends TitanBody {
 
     public double gap(Chain club) {
         Chain o = over(club);
-        return o.angle + Math.signum(KinematicRig.wrap(club.angle - o.angle)) * Math.PI / 8 * 0.8;
+        return o.angle
+                + Math.signum(KinematicRig.wrap(club.angle - o.angle))
+                        * (Math.PI / KrakenShape.ARMS)
+                        * 0.8;
     }
 
     public Chain beside(Chain club) {
@@ -603,7 +611,9 @@ public final class KrakenBody extends TitanBody {
                             ? "both its hunting arms are gone: it cannot slam"
                             : armsLeft() >= 1 ? null : "it has no arm left to slam with";
             case "grab" ->
-                    armsLeft() > 4 ? null : "it has only " + armsLeft() + " arms: it cannot grab";
+                    armsLeft() > KrakenShape.ARMS / 2
+                            ? null
+                            : "it has only " + armsLeft() + " arms: it cannot grab";
             case "smash" -> hasClub() ? null : "both its hunting arms are gone: it cannot smash";
             case "reef" -> armsLeft() >= 2 ? null : "it has too few arms";
             case "ink", "whirl" -> null;
@@ -1032,8 +1042,10 @@ public final class KrakenBody extends TitanBody {
         Vector3d mt = new Vector3d(mantleWay.z, 0, -mantleWay.x);
         mantle.local.rotationAxis(-lift, mt.x, mt.y, mt.z);
         if (mantle.alive()) mantle.follow();
-        beak.local.identity();
-        if (beak.alive()) beak.follow();
+        if (beak != null) {
+            beak.local.identity();
+            if (beak.alive()) beak.follow();
+        }
         double fold =
                 n("fold", 1.05) * KinematicRig.ease(KinematicRig.clamp((T - 1.6) / 3.4, 0, 1));
         for (int i = 0; i < webs.length; i++) {

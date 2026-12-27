@@ -1,8 +1,5 @@
 package com.kingtalon23.titans.physics;
 
-import static com.kingtalon23.titans.physics.DestructibleTerrain.*;
-import static com.kingtalon23.titans.physics.StructuralMechanicsSolver.*;
-
 import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.shape.TitanShape;
 
@@ -20,23 +17,21 @@ import java.util.Set;
 
 public final class TerrainFracturePlanner {
     public static final int MIN_HERO_ISLAND_BLOCKS = 12;
-
     public static final int MAX_BFS_CELLS = 2400;
+    public static final int KIND_AIR = 0, KIND_SOFT = 1, KIND_GROUND = 2, KIND_STRUCTURE = 3;
+    public static final int MODE_BREACH_CHUNK = 0, MODE_GRAVITY_DROP = 1, MODE_PIVOT_TOPPLE = 2;
 
-    static final int KIND_AIR = 0, KIND_SOFT = 1, KIND_GROUND = 2, KIND_STRUCTURE = 3;
-    static final int MODE_BREACH_CHUNK = 0, MODE_GRAVITY_DROP = 1, MODE_PIVOT_TOPPLE = 2;
-
-    interface BlockQuery {
+    public interface BlockQuery {
         int kind(int x, int y, int z);
 
         int id(int x, int y, int z);
 
         default int maxOverhang(int id) {
-            return materialProps(BreakMaterial.of(id)).maxOverhang();
+            return StructuralMechanicsSolver.materialProps(BreakMaterial.of(id)).maxOverhang();
         }
     }
 
-    static List<List<int[]>> findUnsupportedAndCantilever(
+    public static List<List<int[]>> findUnsupportedAndCantilever(
             List<int[]> brokenSeam, BlockQuery q, int maxGroundY) {
         Set<Long> brokenSet = new HashSet<>();
         for (int[] c : brokenSeam) brokenSet.add(TitanShape.key(c[0], c[1], c[2]));
@@ -214,7 +209,7 @@ public final class TerrainFracturePlanner {
         return comps;
     }
 
-    static List<List<int[]>> voronoiSplit(
+    public static List<List<int[]>> voronoiSplit(
             List<int[]> island, Vector3d impactPoint, int targetChunks, long seed) {
         List<List<int[]>> baseComps = extractConnectedComponents(island);
         if (baseComps.size() > 1) {
@@ -227,7 +222,7 @@ public final class TerrainFracturePlanner {
         return voronoiSplitConnected(island, impactPoint, targetChunks, seed);
     }
 
-    static List<List<int[]>> voronoiSplitConnected(
+    private static List<List<int[]>> voronoiSplitConnected(
             List<int[]> island, Vector3d impactPoint, int targetChunks, long seed) {
         if (island.size() < 28 || targetChunks <= 1) return splitElongatedSlabs(List.of(island));
         int k = Math.max(2, Math.min(6, targetChunks));
@@ -319,7 +314,7 @@ public final class TerrainFracturePlanner {
         return mergeSkinnyOrSmallFragments(splitElongatedSlabs(mergeSkinnyOrSmallFragments(comps)));
     }
 
-    static List<List<int[]>> splitIceFloes(
+    public static List<List<int[]>> splitIceFloes(
             List<int[]> iceBlocks, Vector3d impactPoint, int targetFloes, long seed) {
         if (iceBlocks.size() < 12 || targetFloes <= 1) return List.of(iceBlocks);
         int k = Math.max(2, Math.min(5, targetFloes));
@@ -433,7 +428,7 @@ public final class TerrainFracturePlanner {
         return major;
     }
 
-    static List<int[]> raftIceFloeTo3D(List<int[]> flatFloe) {
+    public static List<int[]> raftIceFloeTo3D(List<int[]> flatFloe) {
         int n = flatFloe.size();
         if (n < 8) return flatFloe;
         double cx = 0, cz = 0;
@@ -491,7 +486,7 @@ public final class TerrainFracturePlanner {
         return out;
     }
 
-    static boolean isSkinnySliver(List<int[]> comp) {
+    public static boolean isSkinnySliver(List<int[]> comp) {
         if (comp.size() < MIN_HERO_ISLAND_BLOCKS) return true;
         int minX = Integer.MAX_VALUE, minY = minX, minZ = minX;
         int maxX = Integer.MIN_VALUE, maxY = maxX, maxZ = maxX;
@@ -537,7 +532,7 @@ public final class TerrainFracturePlanner {
         return false;
     }
 
-    static List<List<int[]>> mergeSkinnyOrSmallFragments(List<List<int[]>> comps) {
+    public static List<List<int[]>> mergeSkinnyOrSmallFragments(List<List<int[]>> comps) {
         if (comps.size() <= 1) return comps;
         comps.sort((a, b) -> Integer.compare(b.size(), a.size()));
         List<List<int[]>> major = new ArrayList<>();
@@ -623,7 +618,7 @@ public final class TerrainFracturePlanner {
         return out;
     }
 
-    static int classifyIslandMode(int height, int spanX, int spanZ, int blocks) {
+    public static int classifyIslandMode(int height, int spanX, int spanZ, int blocks) {
         int baseWidth = Math.max(1, Math.min(spanX, spanZ));
         int maxHoriz = Math.max(spanX, spanZ);
         if (height >= 6 && height >= baseWidth * 2 && maxHoriz <= height) return MODE_PIVOT_TOPPLE;
@@ -631,7 +626,7 @@ public final class TerrainFracturePlanner {
         return MODE_BREACH_CHUNK;
     }
 
-    static void computeIslandMotion(
+    public static void computeIslandMotion(
             int mode, Vector3d away, Vector3d titanVel, Vector3d outVel, Vector3d outSpin) {
         Vector3d dir = new Vector3d(away.x, 0, away.z);
         if (dir.lengthSquared() < 1e-6) dir.set(titanVel.x, 0, titanVel.z);
@@ -654,13 +649,13 @@ public final class TerrainFracturePlanner {
 
     static boolean admitHeroDebris(int islandBlocks, int activeDebrisGrids, int totalActiveGrids) {
         return islandBlocks >= MIN_HERO_ISLAND_BLOCKS
-                && activeDebrisGrids < MAX_DEBRIS_GRIDS
-                && totalActiveGrids < MAX_TOTAL_GRIDS;
+                && activeDebrisGrids < DestructibleTerrain.MAX_DEBRIS_GRIDS
+                && totalActiveGrids < DestructibleTerrain.MAX_TOTAL_GRIDS;
     }
 
-    static final Quaterniond[] ORTHO_24 = buildOrtho24();
+    private static final Quaterniond[] ORTHO_24 = buildOrtho24();
 
-    static Quaterniond[] buildOrtho24() {
+    private static Quaterniond[] buildOrtho24() {
         List<Quaterniond> list = new ArrayList<>(24);
         int[][] axes = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
         Matrix3d m = new Matrix3d();
@@ -677,7 +672,7 @@ public final class TerrainFracturePlanner {
         return list.toArray(new Quaterniond[0]);
     }
 
-    static Quaterniond nearestOrtho(Quaterniond q) {
+    public static Quaterniond nearestOrtho(Quaterniond q) {
         Quaterniond best = ORTHO_24[0];
         double bestDot = -1;
         for (Quaterniond cand : ORTHO_24) {

@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Random;
 
 public final class RexShape extends TitanShape {
-    public static final String[] TAIL = {"tail1", "tail2", "tail3", "tail4"};
+    public static final String[] TAIL = {"tail1", "tail2"};
     public static final double MIN = 1.2, MAX = 1.4;
     final double skullL, legL, tailL, chest, dirt;
     final boolean blocky, crest;
@@ -203,42 +203,13 @@ public final class RexShape extends TitanShape {
         jaw.ell(chin, 1.6, 0.9, 1.1);
 
         for (int d = -1; d <= 1; d += 2) {
-            String sd = d > 0 ? "l" : "r";
             V sh = new V(d * 3.4, H - 1.5, 13.2),
                     el = sh.add(new V(d * 0.5, -3.0, 2.0)),
                     wr = el.add(new V(-d * 0.3, -0.9, 2.6));
-            Part ua =
-                    part(
-                            "arm_" + sd + "_upper",
-                            torso,
-                            sh,
-                            el.sub(sh).norm(),
-                            1.0,
-                            0.6,
-                            0.9,
-                            0.02,
-                            false);
-            ua.rootLen = 0.4;
-            ua.rootR = 0.2;
-            ua.seat = 0.4;
-            ua.cap(sh.add(el.sub(sh).norm().mul(0.7)), el, 0.55, 0.45);
-            Part fa =
-                    part(
-                            "arm_" + sd + "_lower",
-                            ua,
-                            el,
-                            wr.sub(el).norm(),
-                            0.8,
-                            0.5,
-                            0.7,
-                            0.02,
-                            false);
-            fa.rootLen = 0.3;
-            fa.rootR = 0.15;
-            fa.seat = 0.3;
-            fa.cap(el.add(wr.sub(el).norm().mul(0.5)), wr, 0.42, 0.36);
+            torso.cap(sh, el, 0.55, 0.45);
+            torso.cap(el, wr, 0.42, 0.36);
             for (int c = -1; c <= 1; c += 2)
-                fa.cap(wr, wr.add(new V(c * 0.4, -1.3, 0.6)), 0.3, 0.18);
+                torso.cap(wr, wr.add(new V(c * 0.4, -1.3, 0.6)), 0.3, 0.18);
         }
 
         for (int d = -1; d <= 1; d += 2) {
@@ -308,16 +279,10 @@ public final class RexShape extends TitanShape {
             ft.cap(ball, ball.add(new V(-d * 0.6, 0.3, -2.4)), 0.4, 0.3);
         }
 
-        double[][] tp = {
-            {-5.5, H + 1.4},
-            {-13.5 * tailL, H + 1.0},
-            {-21.5 * tailL, H - 0.6},
-            {-29.5 * tailL, H - 2.8},
-            {-37.5 * tailL, H - 5.6}
-        };
-        double[] tr = {1.4, 1.2, 0.98, 0.76, 0.5};
+        double[][] tp = {{-5.5, H + 1.4}, {-21.5 * tailL, H - 0.6}, {-37.5 * tailL, H - 5.6}};
+        double[] tr = {1.4, 0.98, 0.5};
         Part prev = torso;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < TAIL.length; i++) {
             V a = new V(0, tp[i][1], tp[i][0]),
                     b = new V(0, tp[i + 1][1], tp[i + 1][0]),
                     ax = b.sub(a).norm();
@@ -326,7 +291,7 @@ public final class RexShape extends TitanShape {
             t.rootR = 0.3;
             t.seat = 0.5;
             t.cap(a.add(ax.mul(0.8)), b, tr[i], tr[i + 1]);
-            for (double u = 0.15; u < 0.95; u += 0.22) {
+            for (double u = 0.08; u < 0.96; u += 0.11) {
                 V c = a.add(b.sub(a).mul(u));
                 double k = tr[i] + (tr[i + 1] - tr[i]) * u;
                 t.ell(c, k * 1.15, k * 1.1, 0.55);

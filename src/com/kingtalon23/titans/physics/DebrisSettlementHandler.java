@@ -23,7 +23,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class DebrisSettlementHandler {
-    record Green(TitanPart p, TitanPart.Cell c, Map<Long, int[]> where) {}
+    public record Green(TitanPart p, TitanPart.Cell c, Map<Long, int[]> where) {}
 
     static final class Crumble {
         final World w;
@@ -88,13 +88,13 @@ public final class DebrisSettlementHandler {
             return left.isEmpty();
         }
 
-        private String block(int[] c) {
+        String block(int[] c) {
             int id = TitanEngine.worldBlock(w, c[0], c[1], c[2]);
             return id <= 0 ? null : TitanEngine.blockName(id);
         }
     }
 
-    record Leaf(TitanPart p, TitanPart.Cell c, boolean leaf) {}
+    public record Leaf(TitanPart p, TitanPart.Cell c, boolean leaf) {}
 
     static List<TitanPart.Cell> pruneSkinnyTwigs(List<TitanPart.Cell> piece) {
         if (piece.size() < 8) return List.of();
@@ -132,7 +132,7 @@ public final class DebrisSettlementHandler {
         return out.size() >= 8 ? out : List.of();
     }
 
-    static List<List<TitanPart.Cell>> connectedComponents(List<TitanPart.Cell> list) {
+    public static List<List<TitanPart.Cell>> connectedComponents(List<TitanPart.Cell> list) {
         Map<Long, TitanPart.Cell> byKey = new HashMap<>(list.size() * 2);
         for (TitanPart.Cell c : list) byKey.put(TitanShape.key(c.x(), c.y(), c.z()), c);
         Set<Long> seen = new HashSet<>(list.size() * 2);
@@ -157,7 +157,7 @@ public final class DebrisSettlementHandler {
         return out;
     }
 
-    static List<List<TitanPart.Cell>> shatterPieces(
+    public static List<List<TitanPart.Cell>> shatterPieces(
             List<TitanPart.Cell> left,
             List<TitanPart.Cell> right,
             Vector3d strike,
@@ -239,7 +239,7 @@ public final class DebrisSettlementHandler {
         rubble.computeIfAbsent(w, k -> new HashMap<>()).put(TitanShape.key(x, y, z), id);
     }
 
-    static List<List<long[]>> findUnsupportedDebris(
+    public static List<List<long[]>> findUnsupportedDebris(
             Set<Long> rubbleKeys,
             List<int[]> removed,
             java.util.function.Predicate<long[]> solidWorld) {

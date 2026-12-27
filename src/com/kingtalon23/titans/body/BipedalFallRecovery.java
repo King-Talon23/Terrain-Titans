@@ -14,7 +14,7 @@ import java.util.function.BooleanSupplier;
 import javax.annotation.Nullable;
 
 public final class BipedalFallRecovery {
-    record Hull(Bone bone, double[][] pts, @Nullable Limb limb) {}
+    public record Hull(Bone bone, double[][] pts, @Nullable Limb limb) {}
 
     static final class Roll {
         int dir, phase;

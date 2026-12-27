@@ -2,6 +2,7 @@ package com.kingtalon23.titans.combat;
 
 import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.body.MammothWalker;
+import com.kingtalon23.titans.shape.MammothShape;
 
 import org.joml.Vector3d;
 
@@ -28,7 +29,7 @@ public final class MammothStrike extends TitanAttack {
             trunkAim,
             front,
             weight;
-    public final double[] trunk = new double[4];
+    public final double[] trunk = new double[MammothShape.TRUNK.length];
 
     public MammothStrike(MammothWalker k, MoveLibrary.Move m, Vector3d at, boolean gesture) {
         super(m);
@@ -94,7 +95,12 @@ public final class MammothStrike extends TitanAttack {
         headYaw = b[8] * d * side;
         if (!move.tail.isEmpty()) {
             double[] tl = KeyframedAttack.sample(move.tail, tt);
-            for (int i = 0; i < 4; i++) trunk[i] = tl[i] * d;
+            if (trunk.length == 2) {
+                trunk[0] = (tl[0] + 0.65 * tl[1]) * d;
+                trunk[1] = (tl[2] + tl[3]) * d;
+            } else {
+                for (int i = 0; i < trunk.length; i++) trunk[i] = tl[i] * d;
+            }
             trunkSide = tl[4] * d * side;
             trunkAim = tl[5] * f;
         }

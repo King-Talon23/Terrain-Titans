@@ -13,9 +13,11 @@ import java.util.Random;
 import java.util.Set;
 
 public final class SpiderShape extends TitanShape {
-    public static final int PAIRS = 4;
+    static final int PAIRS = 4;
     static final double BODY = 7.0;
-    private static final double[] WAY = {32, 68, 109, 146};
+    private static final double[] WAY4 = {32, 68, 109, 146};
+    private static final double[] WAY3 = {38, 90, 140};
+    public final int pairs;
 
     private record Spike(Part on, double x, double z, double from, double to, double wide) {}
 
@@ -51,6 +53,8 @@ public final class SpiderShape extends TitanShape {
                         ? TitanHealthConfig.classFor(
                                 (kind.id().equals("ambertick") ? 24 : 48) * scale)
                         : cls);
+        this.pairs = kind == TitanSpecies.SPIDER ? 4 : 3;
+        double[] WAY = pairs == 4 ? WAY4 : WAY3;
         String vein = skin.accent.isEmpty() ? "" : skin.accent.pick(0);
         glows = vein.contains("Lava") || vein.contains("Crystal");
         final double s = scale, thin = 0.82 / s;
@@ -154,26 +158,20 @@ public final class SpiderShape extends TitanShape {
         for (int d = -1; d <= 1; d += 2) {
             V at = new V(d * Math.max(2.5, 1.62 / s), BODY - 2.3, longer * 1.0),
                     ax = new V(0, -0.74, 0.67).norm();
-            Part q = part("fang_" + (d > 0 ? "l" : "r"), front, at, ax, 1.5, 0.9, 2.2, 0.12, false);
-            q.rootLen = 0.6;
-            q.rootR = 0.3;
-            q.seat = 0.4;
             V knob = at.add(ax.mul(2.6)), end = knob.add(new V(-d * 0.4, -3.3, -0.9));
-            q.ell(p(knob), 2.0, 2.3, 2.1);
-            q.cap(p(knob), p(end), 1.3, Math.max(0.6, thin));
-            final int to = d;
-            q.only = (x, y, z) -> x * to > 0;
+            front.ell(p(knob), 2.0, 2.3, 2.1);
+            front.cap(p(knob), p(end), 1.3, Math.max(0.6, thin));
         }
 
-        for (int i = 0; i < PAIRS; i++)
+        for (int i = 0; i < pairs; i++)
             for (int d = -1; d <= 1; d += 2) {
                 String n = leg(i, d);
                 double a = Math.toRadians(WAY[i] + lerp(r, -3, 3)),
                         l =
                                 legs
-                                        * (i == 0 ? 1.12 : i == 1 ? 1.0 : i == 2 ? 0.92 : 1.12)
+                                        * (i == 0 ? 1.12 : i == pairs - 1 ? 1.12 : 0.96)
                                         * lerp(r, 0.98, 1.02),
-                        up = Math.toRadians(46 + (i == 3 ? 3 : 0)),
+                        up = Math.toRadians(46 + (i == pairs - 1 ? 3 : 0)),
                         down = Math.toRadians(41);
                 V out = new V(d * Math.sin(a), 0, Math.cos(a)),
                         hip =
@@ -199,18 +197,10 @@ public final class SpiderShape extends TitanShape {
                 sh.rootLen = 0.6;
                 sh.rootR = 0.2;
                 sh.seat = 0.35;
+                sh.sole = true;
                 sh.cap(p(knee.add(la.mul(1.2))), p(knee.add(la.mul(5))), 1.45 * thick, 1.6 * thick);
                 sh.cap(p(knee.add(la.mul(5))), p(ankle), 1.6 * thick, Math.max(1.05, thin));
-                Part ft = part(n + "_foot", sh, ankle, fa, 1.1, 0.8, 1.7, 0.1, false);
-                ft.rootLen = 0.4;
-                ft.rootR = 0.1;
-                ft.seat = 0.2;
-                ft.sole = true;
-                ft.cap(
-                        p(ankle.add(fa.mul(0.9))),
-                        p(tip),
-                        Math.max(1.15, thin),
-                        Math.max(0.62, thin));
+                sh.cap(p(ankle), p(tip), Math.max(1.15, thin), Math.max(0.62, thin));
                 double tall = lerp(r, 2.6, 4.6);
                 spike(
                         th,
@@ -412,10 +402,12 @@ public final class SpiderShape extends TitanShape {
                     ? skin.band.pick(u)
                     : skin.leg.pick(u);
         }
-        if (q.name.equals("front"))
+        if (q.name.equals("front")) {
+            if (y < BODY - 4.9 && z > 5.0) return skin.beak.pick(0);
             return y > BODY + 1.8 && Math.abs(x) < 2.6 - 0.16 * Math.abs(z) && z < 4
                     ? null
                     : skin.leg.pick(u);
+        }
         double v = (rearZ + rearL * 0.75 - z) / (rearL * 1.6), ax = Math.abs(x);
         if (y > rearY + rearH * 0.1 && v > 0 && v < 0.62) {
             double row = v * 4.2, in = row - Math.floor(row), wide = rearW * (0.62 - 0.34 * v);

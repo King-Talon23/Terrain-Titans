@@ -47,46 +47,40 @@ import java.util.function.Consumer;
 import javax.annotation.Nullable;
 
 public final class DebrisPhysicsManager {
+    private List<Leaf> leaves;
+    private int leafEvery;
+    private int splitStarted, lastBlow = -10;
+    private int pendingShards;
+    private final Map<Long, Double> damage = new HashMap<>();
+    private final List<TitanPart> preparing = new ArrayList<>();
+
     static final List<DebrisPhysicsManager> all = new ArrayList<>();
 
     final World w;
-
     final String name;
-
-    final Map<TitanPart, RubbleBodySimulator.Body> bodies = new LinkedHashMap<>();
-
-    final Map<RubbleBodySimulator.Body, List<TitanPart.Cell>> cells = new IdentityHashMap<>();
-
-    final Map<RubbleBodySimulator.Body, Integer> loud = new IdentityHashMap<>();
-
-    final Map<RubbleBodySimulator.Body, Integer> titanFlinchTick = new IdentityHashMap<>();
-
-    final List<TitanPart> members = new ArrayList<>();
-
+    private final Map<TitanPart, RubbleBodySimulator.Body> bodies = new LinkedHashMap<>();
+    private final Map<RubbleBodySimulator.Body, List<TitanPart.Cell>> cells =
+            new IdentityHashMap<>();
+    private final Map<RubbleBodySimulator.Body, Integer> loud = new IdentityHashMap<>();
+    private final Map<RubbleBodySimulator.Body, Integer> titanFlinchTick = new IdentityHashMap<>();
+    private final List<TitanPart> members = new ArrayList<>();
     public RubbleBodySimulator r;
-
-    @Nullable RubbleBodySimulator.Death death;
-
-    @Nullable TitanBody last;
-
-    @Nullable Runnable then;
-
+    @Nullable private RubbleBodySimulator.Death death;
+    @Nullable private TitanBody last;
+    @Nullable private Runnable then;
     @Nullable public Runnable instead;
 
     public boolean lives() {
         return last != null;
     }
 
-    boolean running, settling;
-    int ticks, waited, hold, alignTicks;
+    private boolean running, settling;
+    private int ticks, waited, hold, alignTicks;
+    private final Map<RubbleBodySimulator.Body, Quaterniond> alignTargets = new IdentityHashMap<>();
+    private String held;
+    private TitanEngine.Meter meter = TitanEngine.meter();
 
-    final Map<RubbleBodySimulator.Body, Quaterniond> alignTargets = new IdentityHashMap<>();
-
-    String held;
-
-    TitanEngine.Meter meter = TitanEngine.meter();
-
-    DebrisPhysicsManager(World w, String name) {
+    private DebrisPhysicsManager(World w, String name) {
         this.w = w;
         this.name = name;
     }
@@ -219,9 +213,8 @@ public final class DebrisPhysicsManager {
         return f;
     }
 
-    boolean felled, leans;
-
-    @Nullable TitanPart host;
+    private boolean felled, leans;
+    @Nullable private TitanPart host;
 
     boolean felled() {
         return felled;
@@ -232,12 +225,10 @@ public final class DebrisPhysicsManager {
     }
 
     @Nullable TitanPart attachmentSource;
+    private final List<TitanPart> movingSupports = new ArrayList<>();
+    private final Vector3d localContact = new Vector3d();
 
-    final List<TitanPart> movingSupports = new ArrayList<>();
-
-    final Vector3d localContact = new Vector3d();
-
-    TitanPart supportAt(int x, int y, int z) {
+    private TitanPart supportAt(int x, int y, int z) {
         for (TitanPart part : movingSupports) {
             part.rot
                     .transformInverse(localContact.set(x + 0.5, y + 0.5, z + 0.5).sub(part.pos))
@@ -251,7 +242,7 @@ public final class DebrisPhysicsManager {
         return null;
     }
 
-    boolean stands(int x, int y, int z) {
+    private boolean stands(int x, int y, int z) {
         int id = block(x, y, z);
         if (stops(id)) return true;
         if (!felled) return false;
@@ -268,7 +259,7 @@ public final class DebrisPhysicsManager {
         return leans = true;
     }
 
-    boolean kept(List<RubbleBodySimulator.Cell> heap) {
+    private boolean kept(List<RubbleBodySimulator.Cell> heap) {
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
         int step = Math.max(1, heap.size() / 8);
         for (int i = 0; i < heap.size(); i++) {
@@ -280,7 +271,7 @@ public final class DebrisPhysicsManager {
         return false;
     }
 
-    void splinters(String why) {
+    private void splinters(String why) {
         Store<EntityStore> es = w.getEntityStore().getStore();
         for (Map.Entry<TitanPart, RubbleBodySimulator.Body> e : bodies.entrySet()) {
             List<TitanPart.Cell> c = cells.get(e.getValue());
@@ -315,17 +306,12 @@ public final class DebrisPhysicsManager {
                 z >= x ? none : turn, turn, none);
     }
 
-    double rockGravity;
-
-    @Nullable Set<RubbleBodySimulator.Body> lumps;
-
+    private double rockGravity;
+    @Nullable private Set<RubbleBodySimulator.Body> lumps;
     public int skips;
-
-    double skipped;
-
-    RubbleBodySimulator.Body whole;
-
-    final Map<TitanPart, Vector3d> origin = new IdentityHashMap<>();
+    private double skipped;
+    private RubbleBodySimulator.Body whole;
+    private final Map<TitanPart, Vector3d> origin = new IdentityHashMap<>();
 
     public static DebrisPhysicsManager die(World w, TitanPart root) {
         DebrisPhysicsManager f = new DebrisPhysicsManager(w, root.name);
@@ -433,7 +419,7 @@ public final class DebrisPhysicsManager {
         return f;
     }
 
-    static List<TitanPart.Cell> solid(TitanPart p) {
+    private static List<TitanPart.Cell> solid(TitanPart p) {
         List<TitanPart.Cell> out = new ArrayList<>(p.blocks.size());
         solid(p, 0, p.blocks.size(), hollows(p), new HashMap<>(), out);
         return out;
@@ -441,14 +427,14 @@ public final class DebrisPhysicsManager {
 
     static final int SLICE = 6000;
 
-    static Set<Long> hollows(TitanPart p) {
+    private static Set<Long> hollows(TitanPart p) {
         Set<Long> not = new HashSet<>();
         for (Vector3i c : p.ball) not.add(TitanShape.key(c.x, c.y, c.z));
         if (p.pool <= 0) for (Vector3i c : p.heart) not.add(TitanShape.key(c.x, c.y, c.z));
         return not;
     }
 
-    static void solid(
+    private static void solid(
             TitanPart p,
             int from,
             int to,
@@ -469,7 +455,7 @@ public final class DebrisPhysicsManager {
         return !n.startsWith("Soil_") && n.contains("Leaves");
     }
 
-    static List<TitanPart.Cell> grown(TitanPart p) {
+    private static List<TitanPart.Cell> grown(TitanPart p) {
         List<TitanPart.Cell> out = new ArrayList<>();
         Map<Integer, Boolean> ok = new HashMap<>();
         for (TitanPart.Cell c : p.blocks)
@@ -485,9 +471,9 @@ public final class DebrisPhysicsManager {
         return out;
     }
 
-    List<Green> green = List.of();
+    private List<Green> green = List.of();
 
-    List<Green> greens(List<RubbleBodySimulator.Cell> heap) {
+    private List<Green> greens(List<RubbleBodySimulator.Cell> heap) {
         Map<RubbleBodySimulator.Body, TitanPart> part = new IdentityHashMap<>();
         for (Map.Entry<TitanPart, RubbleBodySimulator.Body> e : new ArrayList<>(bodies.entrySet()))
             part.put(e.getValue(), e.getKey());
@@ -506,7 +492,7 @@ public final class DebrisPhysicsManager {
         return out;
     }
 
-    int plants(List<Green> some, int[] left) {
+    private int plants(List<Green> some, int[] left) {
         int n = 0;
         for (Green e : some) {
             {
@@ -543,7 +529,7 @@ public final class DebrisPhysicsManager {
         return n;
     }
 
-    void make(TitanPart p, List<TitanPart.Cell> l) {
+    private void make(TitanPart p, List<TitanPart.Cell> l) {
         List<int[]> c = new ArrayList<>(l.size());
         for (TitanPart.Cell q : l) c.add(new int[] {q.x(), q.y(), q.z()});
         double[] masses = felled ? new double[l.size()] : null;
@@ -563,7 +549,7 @@ public final class DebrisPhysicsManager {
             b.support = new double[l.size()];
     }
 
-    void begin() {
+    private void begin() {
         if (rockGravity > 0) r.gravity = rockGravity;
         for (TitanPart p : new ArrayList<>(members)) {
             if (p.state != State.HOVER && p.state != State.ATTACHED) {
@@ -591,7 +577,7 @@ public final class DebrisPhysicsManager {
         running = true;
     }
 
-    void drop(TitanPart p) {
+    private void drop(TitanPart p) {
         RubbleBodySimulator.Body b = bodies.remove(p);
         if (b == null) return;
         List<RubbleBodySimulator.Body> left = new ArrayList<>(r.bodies);
@@ -607,13 +593,11 @@ public final class DebrisPhysicsManager {
 
     public Consumer<Vector3d> struck;
 
-    int generation;
-
+    private int generation;
     @Nullable TitanPart treeRoot;
+    private boolean struckTree;
 
-    boolean struckTree;
-
-    void brushTrunks(TitanPart p, RubbleBodySimulator.Body b) {
+    private void brushTrunks(TitanPart p, RubbleBodySimulator.Body b) {
         if (struckTree
                 || treeRoot == null
                 || treeRoot.state != State.HOVER
@@ -750,14 +734,94 @@ public final class DebrisPhysicsManager {
         crumbles.removeIf(c -> !c.w.isAlive() || c.w == w && c.tick(w.getEntityStore().getStore()));
     }
 
+    public static boolean retireBestDebris(World w, boolean urgent) {
+        if (forceSettleOldest(w, urgent)) return true;
+        if (crumbleSmallestShard(w, urgent ? 48 : 36)) return true;
+        if (urgent && evictOldestFloe(w, null)) return true;
+        return false;
+    }
+
+    void demoteToTier2(String reason) {
+        if (bodies.isEmpty()) {
+            takeAway(reason);
+            return;
+        }
+        Store<EntityStore> es = w.getEntityStore().getStore();
+        Vector3d tmp = new Vector3d();
+        for (Map.Entry<TitanPart, RubbleBodySimulator.Body> e :
+                new ArrayList<>(bodies.entrySet())) {
+            TitanPart p = e.getKey();
+            RubbleBodySimulator.Body b = e.getValue();
+            if (p.role == TitanPart.PartRole.TITAN_CORE) continue;
+            List<TitanPart.Cell> mat = new ArrayList<>();
+            for (TitanPart.Cell c : p.blocks) if (c.filler() == 0 && c.id() > 0) mat.add(c);
+            if (!mat.isEmpty()) {
+                int maxShards = BlockEntityPool.recommendedBurstCap(w, Math.min(18, mat.size()));
+                int stride = Math.max(1, mat.size() / Math.max(1, maxShards));
+                int spawned = 0;
+                for (int i = 0; i < mat.size() && spawned < maxShards; i += stride) {
+                    TitanPart.Cell c = mat.get(i);
+                    String key = TitanEngine.blockName(c.id());
+                    if (key == null || key.isEmpty()) continue;
+                    tmp.set(
+                            c.x() + 0.5 - p.pivot.x,
+                            c.y() + 0.5 - p.pivot.y,
+                            c.z() + 0.5 - p.pivot.z);
+                    p.rot.transform(tmp).add(p.pos);
+                    Vector3d outV =
+                            new Vector3d(
+                                    b.v.x * 0.7 + (TitanEngine.rng.nextDouble() - 0.5) * 2.2,
+                                    Math.max(0.6, b.v.y * 0.5 + 1.1),
+                                    b.v.z * 0.7 + (TitanEngine.rng.nextDouble() - 0.5) * 2.2);
+                    Vector3d spin =
+                            new Vector3d(
+                                    (TitanEngine.rng.nextDouble() - 0.5) * 5.0,
+                                    (TitanEngine.rng.nextDouble() - 0.5) * 5.0,
+                                    (TitanEngine.rng.nextDouble() - 0.5) * 5.0);
+                    boolean fullStone = spawned < 14;
+                    float sc = fullStone ? 1.0f : (0.65f + TitanEngine.rng.nextFloat() * 0.25f);
+                    BlockEntityPool.spawn(
+                            w,
+                            es,
+                            key,
+                            c.id(),
+                            tmp,
+                            new Quaterniond(p.rot),
+                            outV,
+                            spin,
+                            sc,
+                            fullStone);
+                    spawned++;
+                }
+                SleepingTitanManager.dust(
+                        es, "tear", p.pos, 0.7, TitanEngine.blockName(mat.get(0).id()));
+            }
+            p.state = State.SETTLED;
+            p.settledInfo = "demoted to Tier-2 (" + reason + ")";
+            TitanEngine.removePart(p);
+            bodies.remove(p);
+        }
+        all.remove(this);
+        meter.close();
+    }
+
     static boolean crumbleSmallestShard(World w, int maxBlocks) {
         DebrisPhysicsManager best = null;
         int bestBlocks = maxBlocks;
         for (DebrisPhysicsManager f : new ArrayList<>(all)) {
-            if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty()) continue;
+            if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty() || f.death != null)
+                continue;
             if (f.r.afloat() || f.floatingWood() || !Double.isNaN(f.r.surface)) continue;
+            boolean hasCore = false;
             int n = 0;
-            for (RubbleBodySimulator.Body b : f.bodies.values()) n += b.n;
+            for (Map.Entry<TitanPart, RubbleBodySimulator.Body> e : f.bodies.entrySet()) {
+                if (e.getKey().role == TitanPart.PartRole.TITAN_CORE) {
+                    hasCore = true;
+                    break;
+                }
+                n += e.getValue().n;
+            }
+            if (hasCore) continue;
             if (n < bestBlocks) {
                 bestBlocks = n;
                 best = f;
@@ -766,21 +830,27 @@ public final class DebrisPhysicsManager {
         if (best == null) return false;
         best.settling = true;
         DebrisPhysicsManager victim = best;
-        SafeExecutor.on(w, () -> victim.splinters("grid-pool tiny shard eviction"));
+        SafeExecutor.on(w, () -> victim.demoteToTier2("grid-pool Tier-2 demotion"));
         return true;
     }
 
     static boolean forceSettleOldest(World w) {
+        return forceSettleOldest(w, false);
+    }
+
+    static boolean forceSettleOldest(World w, boolean urgent) {
         DebrisPhysicsManager best = null;
         double bestScore = -1e18;
         for (DebrisPhysicsManager f : new ArrayList<>(all)) {
-            if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty() || f.nearActiveTitan())
+            if (f.w != w || !f.felled || f.settling || f.bodies.isEmpty() || f.death != null)
                 continue;
-            int nearby =
+            if (!urgent && f.nearActiveTitan()) continue;
+            ChunkGridBudget.Snapshot gb =
                     !f.r.bodies.isEmpty()
-                            ? DestructibleTerrain.countNearbyGrids(w, f.r.bodies.get(0).x)
-                            : 0;
-            int minAgeTicks = nearby >= DestructibleTerrain.MAX_TOTAL_GRIDS - 1 ? 75 : 600;
+                            ? ChunkGridBudget.snapshotAt(w, f.r.bodies.get(0).x, 24.0)
+                            : ChunkGridBudget.snapshot(w);
+            int minAgeTicks =
+                    urgent ? 30 : (gb.total() >= ChunkGridBudget.DEBRIS_TOTAL_CAP - 1 ? 60 : 450);
             if (f.ticks < minAgeTicks) continue;
             if (f.r.afloat()
                     || f.floatingWood()
@@ -789,14 +859,15 @@ public final class DebrisPhysicsManager {
                             && !Double.isNaN(f.r.surface))
                     || (!Double.isNaN(f.r.surface) && f.ticks < 240)) continue;
             double speed = 0;
-            boolean grounded = true;
+            boolean grounded = true, flat = true;
             for (RubbleBodySimulator.Body b : f.bodies.values()) {
                 speed = Math.max(speed, b.v.length());
                 Vector3d up = b.q.transform(new Vector3d(0, 1, 0));
-                grounded &= b.touching && Math.abs(up.y) > 0.94;
+                grounded &= b.touching;
+                flat &= Math.abs(up.y) > 0.94;
             }
-            if (!grounded || speed > 0.8) continue;
-            double score = f.ticks - speed * 12.0;
+            if (!grounded || speed > (flat ? 0.8 : 0.35)) continue;
+            double score = f.ticks - speed * 12.0 + (flat ? 40.0 : 0.0);
             if (score > bestScore) {
                 bestScore = score;
                 best = f;
@@ -817,8 +888,9 @@ public final class DebrisPhysicsManager {
                     || !f.felled
                     || f.settling
                     || f.bodies.isEmpty()
+                    || f.name == null
                     || !f.name.startsWith("dtv2_crust_")
-                    || f.ticks < 75) continue;
+                    || f.ticks < 60) continue;
             double dist = 0;
             if (near != null && !f.r.bodies.isEmpty()) dist = f.r.bodies.get(0).x.distance(near);
             double score = f.ticks * 1.5 + dist;
@@ -830,7 +902,7 @@ public final class DebrisPhysicsManager {
         if (best == null) return false;
         best.settling = true;
         DebrisPhysicsManager victim = best;
-        SafeExecutor.on(w, () -> victim.takeAway("ice floe pool rotation"));
+        SafeExecutor.on(w, () -> victim.demoteToTier2("buoyant ice floe Tier-2 rotation"));
         return true;
     }
 
@@ -840,11 +912,10 @@ public final class DebrisPhysicsManager {
         JoltPhysicsWorld.clearAll();
     }
 
-    long at = Long.MIN_VALUE;
-
-    BlockSection section;
-
-    static final Map<Integer, Boolean> hard = new java.util.concurrent.ConcurrentHashMap<>();
+    private long at = Long.MIN_VALUE;
+    private BlockSection section;
+    private static final Map<Integer, Boolean> hard =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     static boolean stops(int id) {
         return id > 0
@@ -861,7 +932,7 @@ public final class DebrisPhysicsManager {
                         });
     }
 
-    int block(int x, int y, int z) {
+    private int block(int x, int y, int z) {
         long k = TitanShape.key(x >> 5, y >> 5, z >> 5);
         if (k != at) {
             at = k;
@@ -874,7 +945,7 @@ public final class DebrisPhysicsManager {
         return section == null ? Integer.MIN_VALUE : section.get(x, y, z);
     }
 
-    boolean lay;
+    private boolean lay;
 
     public int ticks() {
         return ticks;
@@ -1146,8 +1217,9 @@ public final class DebrisPhysicsManager {
                         && ticks < 600
                         && !r.bodies.isEmpty()
                         && (!flatEnoughToBake || ticks < 150)
+                        && ChunkGridBudget.availableDebrisSlots(w) > 2
                         && (gb.activeDebris() < 4
-                                || gb.total() < ChunkGridBudget.SAFE_TOTAL_CAP - 1);
+                                || gb.total() < ChunkGridBudget.DEBRIS_TOTAL_CAP - 1);
         if (whole == null
                 && !buoyantIceFloe
                 && !holdSmooth3dPose
@@ -1160,7 +1232,7 @@ public final class DebrisPhysicsManager {
         }
     }
 
-    boolean nearActiveTitan() {
+    private boolean nearActiveTitan() {
         if (death != null || ticks > 540) return false;
         for (TitanPart tp : TitanEngine.parts) {
             if (tp.grid == null
@@ -1187,7 +1259,7 @@ public final class DebrisPhysicsManager {
         return false;
     }
 
-    void staggerStruckTitan(RubbleBodySimulator.Body b) {
+    private void staggerStruckTitan(RubbleBodySimulator.Body b) {
         if (b.v.length() < 5.0) return;
         TitanPart hitPart = null;
         double bestDistSq = Double.POSITIVE_INFINITY;
@@ -1260,7 +1332,7 @@ public final class DebrisPhysicsManager {
                         + String.format("%.2f", strength));
     }
 
-    boolean floatingWood() {
+    private boolean floatingWood() {
         for (RubbleBodySimulator.Body b : r.bodies) {
             if (b.submerged > 0 && b.mass / Math.max(1.0, b.n) < 1.55) {
                 if (!b.touching) return true;
@@ -1273,10 +1345,10 @@ public final class DebrisPhysicsManager {
         return false;
     }
 
-    final Set<RubbleBodySimulator.Body> down =
+    private final Set<RubbleBodySimulator.Body> down =
             java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
-    void sinks() {
+    private void sinks() {
         double q = Math.sqrt(r.scale);
         for (RubbleBodySimulator.Body b : r.bodies)
             if (b.touching && b.n > 60 && down.add(b)) {
@@ -1291,9 +1363,9 @@ public final class DebrisPhysicsManager {
             SafeExecutor.on(w, () -> SleepingTitanManager.sea(w, "bubbles", a, q, a.y));
     }
 
-    boolean rock;
+    private boolean rock;
 
-    void aside(Store<EntityStore> es) {
+    private void aside(Store<EntityStore> es) {
         for (PlayerRef p : w.getPlayerRefs()) {
             Ref<EntityStore> ref = p.getReference();
             if (p.getTransform() == null || ref == null || !ref.isValid() || ref.getStore() != es)
@@ -1340,7 +1412,7 @@ public final class DebrisPhysicsManager {
                     });
     }
 
-    Map<PlayerRef, Vector3d> out(Set<Long> heap, boolean placed) {
+    private Map<PlayerRef, Vector3d> out(Set<Long> heap, boolean placed) {
         Map<PlayerRef, Vector3d> moved = new IdentityHashMap<>();
         Store<EntityStore> es = w.getEntityStore().getStore();
         at = Long.MIN_VALUE;
@@ -1410,7 +1482,7 @@ public final class DebrisPhysicsManager {
         return moved;
     }
 
-    static boolean near(Set<Long> cells, int x, int y, int z) {
+    private static boolean near(Set<Long> cells, int x, int y, int z) {
         if (!cells.isEmpty())
             for (int a = -2; a <= 2; a++)
                 for (int b = -2; b <= 3; b++)
@@ -1419,11 +1491,10 @@ public final class DebrisPhysicsManager {
         return false;
     }
 
-    List<RubbleBodySimulator.Cell> stones = List.of();
+    private List<RubbleBodySimulator.Cell> stones = List.of();
+    @Nullable private RubbleBodySimulator.Solid land;
 
-    @Nullable RubbleBodySimulator.Solid land;
-
-    void pockets(List<RubbleBodySimulator.Cell> heap, Set<Long> filled) {
+    private void pockets(List<RubbleBodySimulator.Cell> heap, Set<Long> filled) {
         Store<EntityStore> es = w.getEntityStore().getStore();
         at = Long.MIN_VALUE;
         RubbleBodySimulator.Solid world =
@@ -1481,13 +1552,9 @@ public final class DebrisPhysicsManager {
         }
     }
 
-    static final List<Crumble> crumbles = new ArrayList<>();
+    private static final List<Crumble> crumbles = new ArrayList<>();
 
-    List<Leaf> leaves;
-
-    int leafEvery;
-
-    void shed(Store<EntityStore> es, boolean now) {
+    private void shed(Store<EntityStore> es, boolean now) {
         if (!now) return;
         if (leaves == null) {
             leaves = new ArrayList<>();
@@ -1504,7 +1571,7 @@ public final class DebrisPhysicsManager {
         drop(es, leafEvery, 5);
     }
 
-    void drop(Store<EntityStore> es, int n, int puffs) {
+    private void drop(Store<EntityStore> es, int n, int puffs) {
         if (leaves == null || leaves.isEmpty()) return;
         List<Leaf> some =
                 new ArrayList<>(leaves.subList(Math.max(0, leaves.size() - n), leaves.size()));
@@ -1534,12 +1601,12 @@ public final class DebrisPhysicsManager {
                 });
     }
 
-    static Vector3d at(TitanPart p, TitanPart.Cell c) {
+    private static Vector3d at(TitanPart p, TitanPart.Cell c) {
         return p.rot.transform(new Vector3d(c.x() + 0.5, c.y() + 0.5, c.z() + 0.5).sub(p.pivot))
                 .add(p.pos);
     }
 
-    void cloud(Store<EntityStore> es) {
+    private void cloud(Store<EntityStore> es) {
         for (Map.Entry<TitanPart, RubbleBodySimulator.Body> e : bodies.entrySet()) {
             List<TitanPart.Cell> c = cells.get(e.getValue());
             if (c == null || c.isEmpty()) continue;
@@ -1585,16 +1652,12 @@ public final class DebrisPhysicsManager {
     }
 
     static int fractures;
+    private boolean pruning;
+    private final Map<Long, Integer> woodColumns = new HashMap<>();
+    private TitanPart.Cell stem;
+    private int tallest;
 
-    boolean pruning;
-
-    final Map<Long, Integer> woodColumns = new HashMap<>();
-
-    TitanPart.Cell stem;
-
-    int tallest;
-
-    boolean crushBranch(TitanPart p, RubbleBodySimulator.Body b) {
+    private boolean crushBranch(TitanPart p, RubbleBodySimulator.Body b) {
         if (pruning) return true;
         List<TitanPart.Cell> wood = cells.get(b);
         if (stem == null)
@@ -1661,7 +1724,7 @@ public final class DebrisPhysicsManager {
         return true;
     }
 
-    boolean fracture(TitanPart p, RubbleBodySimulator.Body b) {
+    private boolean fracture(TitanPart p, RubbleBodySimulator.Body b) {
         if (ticks < 10 || p.name.contains("clash_chip") || p.name.contains("dtv2_crust"))
             return false;
         boolean byTitan = "titan".equals(b.hitOther);
@@ -1680,8 +1743,9 @@ public final class DebrisPhysicsManager {
             SafeExecutor.on(
                     w,
                     () -> {
-                        int maxShards = Math.min(32, mat.size());
-                        int stride = Math.max(1, mat.size() / maxShards);
+                        int maxShards =
+                                BlockEntityPool.recommendedBurstCap(w, Math.min(24, mat.size()));
+                        int stride = Math.max(1, mat.size() / Math.max(1, maxShards));
                         int spawned = 0;
                         Vector3d tmp = new Vector3d();
                         for (int i = 0; i < mat.size() && spawned < maxShards; i += stride) {
@@ -1892,15 +1956,7 @@ public final class DebrisPhysicsManager {
         return true;
     }
 
-    int pendingShards;
-
-    int splitStarted, lastBlow = -10;
-
-    final Map<Long, Double> damage = new HashMap<>();
-
-    final List<TitanPart> preparing = new ArrayList<>();
-
-    void cancelSplit() {
+    private void cancelSplit() {
         for (TitanPart shard : preparing)
             if (TitanEngine.parts.contains(shard)) {
                 shard.state = State.SETTLED;
@@ -1912,7 +1968,7 @@ public final class DebrisPhysicsManager {
         settling = false;
     }
 
-    void shard(
+    private void shard(
             TitanPart p,
             RubbleBodySimulator.Body source,
             List<TitanPart.Cell> map,
@@ -1963,7 +2019,7 @@ public final class DebrisPhysicsManager {
         if (staged != null) preparing.add(staged);
     }
 
-    void takeAway(String why) {
+    private void takeAway(String why) {
         all.remove(this);
         if (!owed.isEmpty()) SafeExecutor.on(w, () -> handOver(null));
         TitanEngine.log(
@@ -1979,7 +2035,7 @@ public final class DebrisPhysicsManager {
             }
     }
 
-    void settle() {
+    private void settle() {
         Store<EntityStore> es = w.getEntityStore().getStore();
         drop(es, 1 << 30, 30);
         cloud(es);
@@ -2059,7 +2115,7 @@ public final class DebrisPhysicsManager {
                         w);
     }
 
-    void read(List<List<RubbleBodySimulator.Cell>> l, List<int[]> columns) {
+    private void read(List<List<RubbleBodySimulator.Cell>> l, List<int[]> columns) {
         Set<Long> full = new HashSet<>();
         for (int from = 0; from < columns.size(); from += 200) {
             List<int[]> some = columns.subList(from, Math.min(columns.size(), from + 200));
@@ -2153,11 +2209,9 @@ public final class DebrisPhysicsManager {
                                         w));
     }
 
-    final List<String> owed = new ArrayList<>();
-
-    @Nullable Ref<EntityStore> killer;
-
-    final Vector3d died = new Vector3d();
+    private final List<String> owed = new ArrayList<>();
+    @Nullable private Ref<EntityStore> killer;
+    private final Vector3d died = new Vector3d();
 
     public void owe(String item, @Nullable Ref<EntityStore> by) {
         owed.add(item);
@@ -2165,7 +2219,7 @@ public final class DebrisPhysicsManager {
         died.set(members.isEmpty() ? new Vector3d() : members.get(0).pos);
     }
 
-    void handOver(@Nullable Set<Long> heap) {
+    private void handOver(@Nullable Set<Long> heap) {
         if (owed.isEmpty()) return;
         Store<EntityStore> es = w.getEntityStore().getStore();
         Vector3d at = null;
@@ -2254,11 +2308,10 @@ public final class DebrisPhysicsManager {
             }
     }
 
-    final Set<Long> hollow = new HashSet<>();
+    private final Set<Long> hollow = new HashSet<>();
+    private boolean looted;
 
-    boolean looted;
-
-    void room(
+    private void room(
             List<RubbleBodySimulator.Cell> heap,
             TitanPart p,
             RubbleBodySimulator.Body b,
@@ -2298,7 +2351,7 @@ public final class DebrisPhysicsManager {
                                         : "opens once " + dug + " blocks have crumbled"));
     }
 
-    void keepOre(List<RubbleBodySimulator.Cell> heap) {
+    private void keepOre(List<RubbleBodySimulator.Cell> heap) {
         Map<RubbleBodySimulator.Body, java.util.Set<Integer>> ore = new IdentityHashMap<>();
         for (Map.Entry<RubbleBodySimulator.Body, List<TitanPart.Cell>> e : cells.entrySet()) {
             java.util.Set<Integer> s = new java.util.TreeSet<>();
@@ -2318,17 +2371,16 @@ public final class DebrisPhysicsManager {
         }
     }
 
-    List<RubbleBodySimulator.Cell> all0 = List.of();
-
-    Set<Long> filled0 = Set.of();
-
-    static final Map<Integer, Boolean> plants = new java.util.concurrent.ConcurrentHashMap<>();
+    private List<RubbleBodySimulator.Cell> all0 = List.of();
+    private Set<Long> filled0 = Set.of();
+    private static final Map<Integer, Boolean> plants =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     static boolean plant(int id) {
         return plants.computeIfAbsent(id, i -> TitanEngine.blockName(i).startsWith("Plant_"));
     }
 
-    void place(int[] lost) {
+    private void place(int[] lost) {
         List<RubbleBodySimulator.Cell> heap = all0;
         if (kept(heap)) {
             splinters("no block may stay where it lies");

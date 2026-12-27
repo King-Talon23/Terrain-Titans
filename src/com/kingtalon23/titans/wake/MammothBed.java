@@ -25,10 +25,8 @@ public final class MammothBed {
         POSE.put("head", new double[] {40, 0, 0});
         POSE.put("tusk_l", new double[] {-40, 20, 130});
         POSE.put("tusk_r", new double[] {-40, -20, -130});
-        POSE.put("trunk1", new double[] {-145, 0, 0});
-        POSE.put("trunk2", new double[] {6, 0, 0});
-        POSE.put("trunk3", new double[] {10, 0, 0});
-        POSE.put("trunk4", new double[] {14, 0, 70});
+        POSE.put("trunk1", new double[] {-140, 0, 0});
+        POSE.put("trunk2", new double[] {26, 0, 70});
     }
 
     public static org.joml.Quaterniond turn(double[] d) {

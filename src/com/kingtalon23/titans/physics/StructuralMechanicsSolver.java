@@ -1,8 +1,5 @@
 package com.kingtalon23.titans.physics;
 
-import static com.kingtalon23.titans.physics.DestructibleTerrain.*;
-import static com.kingtalon23.titans.physics.TerrainFracturePlanner.*;
-
 import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.body.TitanBody;
 import com.kingtalon23.titans.shape.TitanShape;
@@ -14,22 +11,22 @@ import java.util.Set;
 import javax.annotation.Nullable;
 
 public final class StructuralMechanicsSolver {
+    public static final int MIN_TOPPLE_BLOCKS = 4;
+    public static final int MAX_TOPPLE_BLOCKS = 700;
+    public static final int FAIL_RESIST = 0,
+            FAIL_OVERTURN = 1,
+            FAIL_BREACH = 2,
+            FAIL_SHATTER_TOPPLE = 3;
     private static final double[] LEAD_FRACS = {0.33, 0.66, 1.0};
 
-    public static final int MIN_TOPPLE_BLOCKS = 4;
-
-    public static final int MAX_TOPPLE_BLOCKS = 700;
-
-    static final int FAIL_RESIST = 0, FAIL_OVERTURN = 1, FAIL_BREACH = 2, FAIL_SHATTER_TOPPLE = 3;
-
-    record FailureDecision(
+    public record FailureDecision(
             int mode,
             double tipOmega,
             double pushSpeed,
             double leverArm,
             double overturningRatio) {}
 
-    static FailureDecision evaluateStructureFailure(
+    public static FailureDecision evaluateStructureFailure(
             int totalBlocks,
             int baseArea,
             double baseDepthAlongImpact,
@@ -90,7 +87,7 @@ public final class StructuralMechanicsSolver {
         return new FailureDecision(FAIL_RESIST, 0, 0, effLever, ratio);
     }
 
-    static int countFoundationPiers(Set<Long> baseFootprintXZ) {
+    public static int countFoundationPiers(Set<Long> baseFootprintXZ) {
         if (baseFootprintXZ == null || baseFootprintXZ.isEmpty()) return 0;
         Set<Long> visited = new HashSet<>(baseFootprintXZ.size() * 2);
         ArrayDeque<Long> q = new ArrayDeque<>();
@@ -114,7 +111,7 @@ public final class StructuralMechanicsSolver {
         return piers;
     }
 
-    static boolean shouldPancakeCrush(
+    public static boolean shouldPancakeCrush(
             int compSize,
             int baseArea,
             double baseDepth,
@@ -134,14 +131,15 @@ public final class StructuralMechanicsSolver {
         return compSize <= maxBlocks && impactForce >= props.shearStrength() * shearFactor;
     }
 
-    static boolean shouldBreakThinIce(int iceThickness, boolean waterOrAirBelow, double footForce) {
+    public static boolean shouldBreakThinIce(
+            int iceThickness, boolean waterOrAirBelow, double footForce) {
         return waterOrAirBelow
                 && iceThickness >= 1
                 && iceThickness <= 3
                 && footForce >= 4.0 * iceThickness;
     }
 
-    static boolean shouldCollapseCaveRoof(
+    public static boolean shouldCollapseCaveRoof(
             int crustThickness, int cavernDepthBelow, double footForce) {
         return footForce >= 10.0
                 && crustThickness >= 1
@@ -149,8 +147,14 @@ public final class StructuralMechanicsSolver {
                 && cavernDepthBelow >= 4;
     }
 
-    static int[] findDisplacementRim(
-            int x, int y, int z, double cx, double cz, double rad, BlockQuery q) {
+    public static int[] findDisplacementRim(
+            int x,
+            int y,
+            int z,
+            double cx,
+            double cz,
+            double rad,
+            TerrainFracturePlanner.BlockQuery q) {
         double ox = (x + 0.5) - cx, oz = (z + 0.5) - cz;
         double len = Math.hypot(ox, oz);
         if (len < 1e-4) {
@@ -169,7 +173,8 @@ public final class StructuralMechanicsSolver {
                 int rz = (int) Math.floor(cz + oz * d + pz * lat);
                 if (rx == x && rz == z) continue;
                 for (int ry = y + 2; ry >= y - 2; ry--) {
-                    if (q.kind(rx, ry, rz) == KIND_AIR && q.kind(rx, ry - 1, rz) != KIND_AIR) {
+                    if (q.kind(rx, ry, rz) == TerrainFracturePlanner.KIND_AIR
+                            && q.kind(rx, ry - 1, rz) != TerrainFracturePlanner.KIND_AIR) {
                         return new int[] {rx, ry, rz};
                     }
                 }
@@ -178,32 +183,37 @@ public final class StructuralMechanicsSolver {
         return null;
     }
 
-    static int probeThinCaveRoofThickness(int x, int topY, int z, BlockQuery q, double footForce) {
+    public static int probeThinCaveRoofThickness(
+            int x, int topY, int z, TerrainFracturePlanner.BlockQuery q, double footForce) {
         int k0 = q.kind(x, topY, z);
-        if (footForce < 10.0 || (k0 != KIND_GROUND && k0 != KIND_STRUCTURE)) return 0;
+        if (footForce < 10.0
+                || (k0 != TerrainFracturePlanner.KIND_GROUND
+                        && k0 != TerrainFracturePlanner.KIND_STRUCTURE)) return 0;
         int crust = 1;
         int k1 = q.kind(x, topY - 1, z);
-        if (k1 == KIND_GROUND || k1 == KIND_STRUCTURE) {
+        if (k1 == TerrainFracturePlanner.KIND_GROUND
+                || k1 == TerrainFracturePlanner.KIND_STRUCTURE) {
             crust = 2;
             int k2 = q.kind(x, topY - 2, z);
-            if (k2 == KIND_GROUND || k2 == KIND_STRUCTURE) return 0;
+            if (k2 == TerrainFracturePlanner.KIND_GROUND
+                    || k2 == TerrainFracturePlanner.KIND_STRUCTURE) return 0;
         }
         int cavern = 0;
         for (int c = 0; c < 4; c++) {
-            if (q.kind(x, topY - crust - c, z) == KIND_AIR) cavern++;
+            if (q.kind(x, topY - crust - c, z) == TerrainFracturePlanner.KIND_AIR) cavern++;
             else break;
         }
         return shouldCollapseCaveRoof(crust, cavern, footForce) ? crust : 0;
     }
 
-    record MaterialProps(
+    public record MaterialProps(
             double compressiveYield,
             double shearStrength,
             int maxOverhang,
             double recoilFactor,
             boolean compactable) {}
 
-    static MaterialProps materialProps(BreakMaterial m) {
+    public static MaterialProps materialProps(BreakMaterial m) {
         return switch (m) {
             case FOLIAGE -> new MaterialProps(1.0, 2.0, 4, 0.0, false);
             case SNOW -> new MaterialProps(6.0, 5.0, 1, 0.05, true);

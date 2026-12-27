@@ -1713,6 +1713,10 @@ public final class TitanCombatController {
 
     final Map<PlayerRef, Vector3d> before = new HashMap<>();
 
+    public boolean busy() {
+        return action != null || waiting != null;
+    }
+
     public boolean told() {
         return obeys || walksFor || time < ordered || root.following != null || waiting != null;
     }

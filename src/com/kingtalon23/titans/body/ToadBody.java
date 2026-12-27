@@ -161,9 +161,10 @@ public final class ToadBody extends TitanBody {
                     new Limb(
                             bone.apply(name + "_upper"),
                             bone.apply(name + "_lower"),
-                            bone.apply(name + "_foot"),
-                            new Vector3d(),
-                            -ToadShape.ANKLE * s,
+                            null,
+                            new Vector3d(
+                                    b[2].x() - b[1].x(), b[2].y() - b[1].y(), b[2].z() - b[1].z()),
+                            0,
                             -2 * s,
                             (fore ? 8 : 16) * s,
                             4.4 * s);
@@ -180,7 +181,7 @@ public final class ToadBody extends TitanBody {
             members.add(
                     new Member(
                             (d > 0 ? "left " : "right ") + (i < 2 ? "fore" : "hind") + " leg",
-                            new Bone[] {leg[i].upper, leg[i].lower, leg[i].end},
+                            new Bone[] {leg[i].upper, leg[i].lower},
                             leg[i],
                             d,
                             true,
@@ -1492,7 +1493,7 @@ public final class ToadBody extends TitanBody {
                 b.upper.follow();
                 b.lower.local.set(heldL[i]).slerp(inL[i], lain);
                 b.lower.follow();
-                b.end.follow();
+                if (b.end != null) b.end.follow();
                 continue;
             }
             held[i] = false;

@@ -11,7 +11,7 @@ import java.util.Random;
 
 public final class MammothShape extends TitanShape {
     public static final String[] LEGS = {"leg_l1", "leg_r1", "leg_l2", "leg_r2"};
-    public static final String[] TRUNK = {"trunk1", "trunk2", "trunk3", "trunk4"};
+    public static final String[] TRUNK = {"trunk1", "trunk2"};
 
     private final Map<String, V[]> bent = new HashMap<>();
     private final Map<String, V[]> tusks = new HashMap<>();
@@ -80,23 +80,9 @@ public final class MammothShape extends TitanShape {
             lo.rootLen = 0.8;
             lo.rootR = 0.4;
             lo.seat = 0.5;
+            lo.sole = true;
             lo.cap(p(knee.add(la.mul(1.1))), p(foot.add(new V(0, 3.1, 0))), 2.95, 2.8);
-            Part pad =
-                    part(
-                            n + "_foot",
-                            lo,
-                            foot.add(new V(0, 2.7, 0)),
-                            new V(0, -1, 0),
-                            2.1,
-                            0.8,
-                            2.6,
-                            0.16,
-                            false);
-            pad.rootLen = 0.5;
-            pad.rootR = 0.3;
-            pad.seat = 0.3;
-            pad.sole = true;
-            pad.ell(p(foot.add(new V(0, 1.7, 0))), 3.5, 2.1, 3.6);
+            lo.ell(p(foot.add(new V(0, 1.7, 0))), 3.5, 2.1, 3.6);
         }
 
         V neck = new V(0, bodyY + 4.6, 16.5);
@@ -119,27 +105,21 @@ public final class MammothShape extends TitanShape {
 
         V t0 = hc.add(new V(0, -3.0, 5.6));
         double tl = lerp(r, 0.95, 1.05);
-        V[] tp = {
-            t0,
-            t0.add(new V(0, -7.2 * tl, 1.6)),
-            t0.add(new V(0, -14.4 * tl, 2.2)),
-            t0.add(new V(0, -21.0 * tl, 1.6)),
-            t0.add(new V(0, -25.6 * tl, 3.4))
-        };
-        double[] tr = {2.7, 2.35, 2.0, 1.7, 1.45};
+        V[] tp = {t0, t0.add(new V(0, -13.5 * tl, 2.0)), t0.add(new V(0, -25.6 * tl, 3.4))};
+        double[] tr = {2.7, 2.05, 1.45};
         Part prev = head;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < TRUNK.length; i++) {
             V a = tp[i], b = tp[i + 1], ax = b.sub(a).norm();
             Part t = part(TRUNK[i], prev, a, ax, tr[i] * 0.8, 0.6, tr[i] * 0.95, 0.12, false);
             t.rootLen = 0.5;
             t.rootR = 0.25;
             t.seat = 0.4;
             t.cap(p(a.add(ax.mul(0.7))), p(b), tr[i], tr[i + 1]);
-            if (i == 3) t.ell(p(b.add(new V(0, 0.3, 0.9))), 1.6, 1.3, 1.8);
+            if (i == TRUNK.length - 1) t.ell(p(b.add(new V(0, 0.3, 0.9))), 1.6, 1.3, 1.8);
             trunkAt.add(a);
             prev = t;
         }
-        trunkAt.add(tp[4]);
+        trunkAt.add(tp[TRUNK.length]);
 
         for (int d = -1; d <= 1; d += 2) {
             String sd = d > 0 ? "l" : "r";
@@ -298,7 +278,7 @@ public final class MammothShape extends TitanShape {
                     if (o.len() < 0.95) return skin.eye.pick(0);
                     if (o.len() < 1.6 && y < e.y() + 0.4) return skin.iris.pick(0);
                 }
-            } else if (q.name.startsWith("leg_") && q.name.endsWith("_foot") && y < 1.6)
+            } else if (q.name.startsWith("leg_") && q.name.endsWith("_lower") && y < 1.6)
                 return skin.band.pick(u);
             return null;
         }
@@ -325,7 +305,7 @@ public final class MammothShape extends TitanShape {
         if (q.name.startsWith("leg_")) {
             if (layer == CORE) return null;
             V[] b = bent.get(q.name.substring(0, 6));
-            if (q.name.endsWith("_foot") && y < 1.6) return skin.band.pick(u);
+            if (q.name.endsWith("_lower") && y < 1.6) return skin.band.pick(u);
             if (q.name.endsWith("_upper") && y > b[1].y() + 3.5) return skin.scute.pick(u);
             return skin.leg.pick(u);
         }

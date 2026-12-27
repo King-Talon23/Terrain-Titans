@@ -96,7 +96,7 @@ public final class RexWalker extends BipedalWalker {
                     case "leg_lower" -> new double[] {1, 0, 0, -70};
                     case "leg_foot" -> new double[] {1, 0, 0, 40};
                     case "arm_upper" -> new double[] {0, 0, 1, d * 70};
-                    case "tail1", "tail2", "tail3", "tail4" -> new double[] {0.25, 1, 0, 13};
+                    case "tail1", "tail2", "tail3", "tail4" -> new double[] {0.25, 1, 0, 26};
                     case "head" -> new double[] {0, 0.25, 1, 180};
                     case "jaw" -> new double[] {1, 0, 0, 22};
                     default -> null;
@@ -122,7 +122,7 @@ public final class RexWalker extends BipedalWalker {
     final RexShape rex;
     private final double s, q;
     final Bone jaw;
-    final Bone[] tail = new Bone[4];
+    final Bone[] tail = new Bone[RexShape.TAIL.length];
     private final Map<Bone, Quaterniond> layOf = new LinkedHashMap<>(), crouchOf = new HashMap<>();
     private final List<Bone> all = new ArrayList<>();
     private final Vector3d heartM, jointM;
@@ -140,7 +140,7 @@ public final class RexWalker extends BipedalWalker {
         s = g.scale;
         q = Math.sqrt(s);
         jaw = bone.apply("jaw");
-        for (int i = 0; i < 4; i++) tail[i] = bone.apply(RexShape.TAIL[i]);
+        for (int i = 0; i < tail.length; i++) tail[i] = bone.apply(RexShape.TAIL[i]);
         for (TitanShape.Part p : g.parts) {
             Bone b = bone.apply(p.name);
             if (b == null || p.parent == null) continue;
@@ -197,7 +197,7 @@ public final class RexWalker extends BipedalWalker {
     }
 
     public Vector3d tailTip() {
-        return at(tail[3], rex.tailTip());
+        return at(tail[tail.length - 1], rex.tailTip());
     }
 
     public Vector3d heartAt() {
@@ -207,7 +207,7 @@ public final class RexWalker extends BipedalWalker {
     public List<Vector3d> tailLine() {
         List<Vector3d> l = new ArrayList<>();
         for (Bone b : tail) if (b.alive()) l.add(new Vector3d(b.pos));
-        if (tail[3].alive()) l.add(tailTip());
+        if (tail[tail.length - 1].alive()) l.add(tailTip());
         return l;
     }
 
@@ -552,7 +552,7 @@ public final class RexWalker extends BipedalWalker {
                     say("it rolls over in its grave");
                 }
                 case 3 -> {
-                    if (tail[3].alive())
+                    if (tail[tail.length - 1].alive())
                         land.effect("erupt", new Vector3d(tailTip().x, groundAt, tailTip().z), 0.4);
                     say("its tail tears free");
                 }
@@ -590,7 +590,7 @@ public final class RexWalker extends BipedalWalker {
     }
 
     private double tailSway, jawOpen, tailSide, headShake, stompLift;
-    private final double[] tailUp = new double[4];
+    private final double[] tailUp = new double[RexShape.TAIL.length];
     private int stompSide = 1;
 
     private void alive(double dt) {
@@ -599,12 +599,15 @@ public final class RexWalker extends BipedalWalker {
                 wantSide = 0,
                 wantShake = 0,
                 wantLift = 0;
-        double[] wantUp = new double[4];
+        double[] wantUp = new double[tail.length];
         if (k != null && !k.aborted()) {
             wantOpen = Math.max(wantOpen, k.jaws());
             double[] t = k.tail();
             if (t != null) {
-                System.arraycopy(t, 0, wantUp, 0, 4);
+                if (tail.length == 2) {
+                    wantUp[0] = t[0] + 0.6 * t[1];
+                    wantUp[1] = t[2] + t[3];
+                } else System.arraycopy(t, 0, wantUp, 0, tail.length);
                 wantSide = t[4];
             }
             wantShake = k.shake();
@@ -617,16 +620,16 @@ public final class RexWalker extends BipedalWalker {
         tailSide += (wantSide - tailSide) * blend;
         headShake += (wantShake - headShake) * fastBlend;
         stompLift += (wantLift - stompLift) * fastBlend;
-        for (int i = 0; i < 4; i++) tailUp[i] += (wantUp[i] - tailUp[i]) * blend;
+        for (int i = 0; i < tail.length; i++) tailUp[i] += (wantUp[i] - tailUp[i]) * blend;
         tailSway += dt * (1.3 + speed() * 0.12);
         double walk = Math.min(1, speed() / 4);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < tail.length; i++) {
             if (!tail[i].alive()) continue;
-            double w = Math.toRadians((2 + 3 * walk) * Math.sin(tailSway * 2 - i * 0.7));
+            double w = Math.toRadians((3 + 4.5 * walk) * Math.sin(tailSway * 2 - i * 1.1));
             tail[i].local
                     .identity()
-                    .rotateY(w - Math.toRadians(tailSide) / 4)
-                    .rotateX(Math.toRadians(tailUp[i]) + Math.toRadians(3) * walk);
+                    .rotateY(w - Math.toRadians(tailSide) / tail.length)
+                    .rotateX(Math.toRadians(tailUp[i]) + Math.toRadians(5) * walk);
         }
         if (Math.abs(headShake) > 1e-4) head.local.rotateY(headShake);
         if (jaw.alive()) jaw.local.identity().rotateX(Math.toRadians(36) * jawOpen);

@@ -42,7 +42,8 @@ public final class CrawlerBody extends TitanBody {
 
     private final class Leg {
         final int pair, side, set;
-        final Bone upper, lower, foot;
+        final Bone upper, lower;
+        @Nullable final Bone foot;
         final Limb limb;
         final Member member;
         final Vector3d a, b, c, hinge, home;
@@ -66,27 +67,59 @@ public final class CrawlerBody extends TitanBody {
             String n = SpiderShape.leg(pair, side);
             upper = bone.apply(n + "_upper");
             lower = bone.apply(n + "_lower");
-            foot = bone.apply(n + "_foot");
+            Bone f = null;
+            for (TitanShape.Part q : g.parts)
+                if (q.name.equals(n + "_foot")) f = bone.apply(n + "_foot");
+            foot = f;
             TitanShape.V[] p = g.bent(n);
             TitanShape.V m = g.middle();
             a = v(p[1].sub(p[0]));
-            b = v(p[2].sub(p[1]));
-            c = v(p[3].sub(p[2]));
-            l1 = a.length();
-            l2 = b.length();
-            l3 = c.length();
+            if (foot != null) {
+                b = v(p[2].sub(p[1]));
+                c = v(p[3].sub(p[2]));
+                l1 = a.length();
+                l2 = b.length();
+                l3 = c.length();
+            } else {
+                b = v(p[3].sub(p[1]));
+                c = new Vector3d();
+                l1 = a.length();
+                l2 = b.length();
+                l3 = 0;
+            }
             Vector3d d = new Vector3d(a).add(b).normalize(), up = new Vector3d(0, 1, 0);
             hinge = up.sub(new Vector3d(d).mul(up.dot(d))).cross(d).normalize();
             home = v(p[3].sub(m));
-            later = 0.5 * set + 0.045 * (PAIRS - 1 - pair);
-            limb = new Limb(upper, lower, foot, v(p[3].sub(p[2])), -l3, -1.2 * s, 1.2 * s, 1.2 * s);
+            later = 0.5 * set + 0.045 * (g.pairs - 1 - pair);
+            limb =
+                    foot != null
+                            ? new Limb(
+                                    upper,
+                                    lower,
+                                    foot,
+                                    v(p[3].sub(p[2])),
+                                    -l3,
+                                    -1.2 * s,
+                                    1.2 * s,
+                                    1.2 * s)
+                            : new Limb(
+                                    upper,
+                                    lower,
+                                    null,
+                                    new Vector3d(b),
+                                    0,
+                                    -1.2 * s,
+                                    1.2 * s,
+                                    1.2 * s);
             limb.support = true;
             member =
                     new Member(
                             (side > 0 ? "left " : "right ")
                                     + new String[] {"front", "second", "third", "back"}[pair]
                                     + " leg",
-                            new Bone[] {upper, lower, foot},
+                            foot != null
+                                    ? new Bone[] {upper, lower, foot}
+                                    : new Bone[] {upper, lower},
                             limb,
                             side,
                             true,
@@ -94,7 +127,7 @@ public final class CrawlerBody extends TitanBody {
         }
 
         boolean alive() {
-            return foot.alive();
+            return foot != null ? foot.alive() : lower.alive();
         }
 
         double u() {
@@ -102,16 +135,16 @@ public final class CrawlerBody extends TitanBody {
         }
     }
 
-    private static final int PAIRS = SpiderShape.PAIRS;
+    final int pairs;
 
     private static Vector3d v(TitanShape.V p) {
         return new Vector3d(p.x(), p.y(), p.z());
     }
 
     private final double s, q, high;
-    private final Leg[] legs = new Leg[2 * PAIRS];
+    private final Leg[] legs;
     private final Bone front;
-    private final Bone[] fangs;
+    @Nullable private final Bone[] fangs;
     private final double rearTop;
     private final double rearHigh, rearFar;
     private final Spring lift = new Spring();
@@ -167,11 +200,15 @@ public final class CrawlerBody extends TitanBody {
     public CrawlerBody(TitanShape shape, Function<String, Bone> bone, long seed) {
         super(shape, bone, "front");
         SpiderShape g = (SpiderShape) shape;
+        pairs = g.pairs;
+        legs = new Leg[2 * pairs];
         s = scale;
         q = Math.sqrt(s);
         high = g.middle().y();
         front = bone.apply("front");
-        fangs = new Bone[] {bone.apply("fang_l"), bone.apply("fang_r")};
+        boolean hasFangs = false;
+        for (TitanShape.Part q : g.parts) if (q.name.equals("fang_l")) hasFangs = true;
+        fangs = hasFangs ? new Bone[] {bone.apply("fang_l"), bone.apply("fang_r")} : null;
         TitanShape.Part f = g.parts.get(1);
         TitanShape.V rear = g.rear(), waist = g.joint(f);
         rearHigh = rear.y();
@@ -187,22 +224,23 @@ public final class CrawlerBody extends TitanBody {
                         .toArray();
         rearTop = tops.length == 0 ? 0.6 * rearHigh : tops[(int) (0.9 * (tops.length - 1))];
         neck = v(g.joint(f).sub(g.middle()));
-        for (int i = 0; i < PAIRS; i++)
+        for (int i = 0; i < pairs; i++)
             for (int d = 0; d < 2; d++) {
                 Leg l = new Leg(i, d == 0 ? 1 : -1, g, bone);
                 legs[2 * i + d] = l;
                 members.add(l.member);
                 limbs.add(l.limb);
             }
-        for (int d = 0; d < 2; d++)
-            members.add(
-                    new Member(
-                            (d == 0 ? "left" : "right") + " fang",
-                            new Bone[] {fangs[d]},
-                            null,
-                            d == 0 ? 1 : -1,
-                            false,
-                            true));
+        if (fangs != null)
+            for (int d = 0; d < 2; d++)
+                members.add(
+                        new Member(
+                                (d == 0 ? "left" : "right") + " fang",
+                                new Bone[] {fangs[d]},
+                                null,
+                                d == 0 ? 1 : -1,
+                                false,
+                                true));
         rng = new Random(seed * 37 + 5);
         learn = new CombatLearning(this, seed);
         nextFeel = 2;
@@ -425,8 +463,8 @@ public final class CrawlerBody extends TitanBody {
     @Override
     public String status() {
         return String.format(
-                "%s, %.1f blocks/s, %d of 8 legs on rock, %s",
-                posture(), v, holding(), learn.status());
+                "%s, %.1f blocks/s, %d of %d legs on rock, %s",
+                posture(), v, holding(), legs.length, learn.status());
     }
 
     public String side() {
@@ -463,14 +501,19 @@ public final class CrawlerBody extends TitanBody {
     }
 
     private int least() {
-        return up.y > 0.4 ? 0 : up.y < -0.5 ? 6 : 5;
+        return up.y > 0.4
+                ? 0
+                : up.y < -0.5 ? Math.max(4, 2 * pairs - 2) : Math.max(3, 2 * pairs - 3);
     }
 
     double[][] feet() {
         double[][] o = new double[legs.length][];
         for (int i = 0; i < o.length; i++) {
             Leg l = legs[i];
-            Vector3d tip = l.foot.rot.transform(new Vector3d(l.c)).add(l.foot.pos);
+            Vector3d tip =
+                    l.foot != null
+                            ? l.foot.rot.transform(new Vector3d(l.c)).add(l.foot.pos)
+                            : l.lower.rot.transform(new Vector3d(l.b)).add(l.lower.pos);
             o[i] =
                     new double[] {
                         tip.x,
@@ -1478,11 +1521,13 @@ public final class CrawlerBody extends TitanBody {
     }
 
     public Vector3d ankle(int i) {
-        return new Vector3d(legs[i].foot.pos);
+        return new Vector3d(legs[i].foot != null ? legs[i].foot.pos : legs[i].lower.pos);
     }
 
     public Vector3d tip(int i) {
-        return legs[i].foot.rot.transform(new Vector3d(legs[i].c)).add(legs[i].foot.pos);
+        return legs[i].foot != null
+                ? legs[i].foot.rot.transform(new Vector3d(legs[i].c)).add(legs[i].foot.pos)
+                : legs[i].lower.rot.transform(new Vector3d(legs[i].b)).add(legs[i].lower.pos);
     }
 
     public Vector3d mouth() {
@@ -1541,7 +1586,10 @@ public final class CrawlerBody extends TitanBody {
             case "stab" -> striker(1) < 0 && striker(-1) < 0 ? "it has no front legs" : null;
             case "pounce" -> alive() < 6 ? "it has not enough legs to leap" : null;
             case "drop", "shed" -> alive() < 6 ? "it cannot hang from a roof any more" : null;
-            case "bite" -> fangs[0].alive() || fangs[1].alive() ? null : "it has no fangs";
+            case "bite" ->
+                    (fangs == null ? front.alive() : fangs[0].alive() || fangs[1].alive())
+                            ? null
+                            : "it has no fangs";
             case "web", "shake" -> null;
             default -> "it has no such move";
         };
@@ -2274,15 +2322,16 @@ public final class CrawlerBody extends TitanBody {
                 act != null ? act.jaws : reared.x > 0.3 ? 1 : feeler != null ? 0.25 : 0,
                 (act != null ? 22 : 9) / q,
                 dt);
-        for (int i = 0; i < 2; i++)
-            if (fangs[i].alive()) {
-                double d = i == 0 ? 1 : -1;
-                fangs[i].local.rotationYXZ(
-                        d * 0.3 * jaw.x,
-                        -0.55 * jaw.x - 0.05 * (1 + Math.sin(2.3 * t + i)) * (1 - tucked.x),
-                        d * 0.12 * jaw.x);
-                fangs[i].follow();
-            }
+        if (fangs != null)
+            for (int i = 0; i < 2; i++)
+                if (fangs[i].alive()) {
+                    double d = i == 0 ? 1 : -1;
+                    fangs[i].local.rotationYXZ(
+                            d * 0.3 * jaw.x,
+                            -0.55 * jaw.x - 0.05 * (1 + Math.sin(2.3 * t + i)) * (1 - tucked.x),
+                            d * 0.12 * jaw.x);
+                    fangs[i].follow();
+                }
         Vector3d h = front.rot.transform(new Vector3d(0, 0, 1));
         if (Math.hypot(h.x, h.z) > 0.3) heading = Math.atan2(h.x, h.z);
         for (Leg l : legs) if (l.upper.alive()) bends(l, dt);
@@ -2384,7 +2433,10 @@ public final class CrawlerBody extends TitanBody {
         if (!l.lower.alive()) return;
         bends(l.lower, new Quaterniond(l.upper.rot).conjugate().mul(rl).normalize(), most2, l.set2);
         l.lower.follow();
-        if (!l.foot.alive()) return;
+        if (l.foot == null || !l.foot.alive()) {
+            l.set2 = true;
+            return;
+        }
         Vector3d toe = new Vector3d(l.at).sub(l.foot.pos).normalize();
         bends(
                 l.foot,

@@ -101,30 +101,13 @@ public final class CentipedeShape extends SerpentineShape {
             q.holds = "back";
 
             for (int d = -1; d <= 1; d += 2) {
-                String lname = (d > 0 ? "leg_l" : "leg_r") + i;
-                Part leg =
-                        part(
-                                lname,
-                                q,
-                                new V(d * (w * 0.88), cy - 0.6, zMid),
-                                new V(d, 0, 0),
-                                1.2,
-                                1 / s,
-                                0,
-                                0.0,
-                                false);
-                leg.rootLen = 1.0;
-                leg.rootR = 0.1;
-                leg.seat = 0.0;
-                leg.holds = "legs";
                 V hip = new V(d * (w * 0.88), cy - 0.6, zMid);
                 V knee = new V(d * (w + 6.4), cy + 3.2, zMid);
                 V ankle = new V(d * (w + 10.4), CLEAR * 0.52, zMid);
                 V foot = new V(d * (w + 11.8), 0.5, zMid);
-                leg.cap(hip, knee, 1.55, 1.35);
-                leg.cap(knee, ankle, 1.35, 1.05);
-                leg.cap(ankle, foot, 1.05, 0.68);
-                legParts.add(leg);
+                q.cap(hip, knee, 1.55, 1.35);
+                q.cap(knee, ankle, 1.35, 1.05);
+                q.cap(ankle, foot, 1.05, 0.68);
             }
         }
 
@@ -226,7 +209,8 @@ public final class CentipedeShape extends SerpentineShape {
     @Nullable
     String paint(Part q, byte layer, int bx, int by, int bz, double u) {
         double s = scale, x = (bx + 0.5) / s, y = (by - yShift + 0.5) / s, z = (bz + 0.5) / s;
-        if (legParts.contains(q)) {
+        if (legParts.contains(q)
+                || (q.name.startsWith("seg_") && (Math.abs(x) > WIDE * 1.02 || y < CLEAR - 0.4))) {
             if (y > CLEAR + THICK * 0.45) return skin.eye.pick(0);
             if (y < 2.2) return skin.beak.pick(0.9);
             return skin.scute.pick(Math.abs(x) > WIDE + 7.5 ? 0.9 : 0.1);

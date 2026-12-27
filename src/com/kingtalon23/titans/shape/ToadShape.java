@@ -15,7 +15,7 @@ public final class ToadShape extends TitanShape {
     public static final double MIN = 0.9, MAX = 1.2;
     public static final String[] LEGS = {"leg_l1", "leg_r1", "leg_l2", "leg_r2"};
     public static final String WATER = "Fluid_Water", MUD = "Soil_Mud";
-    public static final double ANKLE = 2.2;
+    static final double ANKLE = 2.2;
 
     final double girth, headK, eyeK, pondK;
     final double pondX, pondZ, pondRX, pondRZ, pondFloor, pondTop;
@@ -177,27 +177,12 @@ public final class ToadShape extends TitanShape {
             lo.seat = 0.4;
             lo.sole = true;
             V ankle = foot.add(new V(0, ANKLE, 0));
-            Part ft =
-                    part(
-                            n + "_foot",
-                            lo,
-                            ankle,
-                            new V(0, 0, 1),
-                            front ? 2.0 : 2.2,
-                            0.4,
-                            front ? 2.2 : 2.4,
-                            0.15,
-                            false);
-            ft.rootLen = 0.4;
-            ft.rootR = 0.2;
-            ft.seat = 0.3;
-            ft.sole = true;
             if (front) {
                 lo.cap(p(knee.add(la.mul(0.8))), p(ankle), 4.4, 3.5);
-                ft.ell(p(foot.add(new V(0, 1.0, 1.2))), 4.4, 1.3, 4.2);
+                lo.ell(p(foot.add(new V(0, 1.0, 1.2))), 4.4, 1.3, 4.2);
                 for (int t = -1; t <= 1; t++) {
                     V dir = new V(t * 0.55 + d * 0.2, 0, 1).norm();
-                    ft.cap(
+                    lo.cap(
                             p(foot.add(new V(0, 0.9, 2))),
                             p(foot.add(dir.mul(6.2)).add(new V(0, 0.8, 1.5))),
                             1.2,
@@ -205,10 +190,10 @@ public final class ToadShape extends TitanShape {
                 }
             } else {
                 lo.cap(p(knee.add(la.mul(0.8))), p(ankle), 4.0, 2.8);
-                ft.ell(p(foot.add(new V(d * 0.6, 1.0, 6.5))), 4.4, 1.3, 8.0);
+                lo.ell(p(foot.add(new V(d * 0.6, 1.0, 6.5))), 4.4, 1.3, 8.0);
                 for (int t = -1; t <= 1; t++) {
                     V dir = new V(t * 0.45 + d * 0.25, 0, 1).norm();
-                    ft.cap(
+                    lo.cap(
                             p(foot.add(new V(0, 0.9, 11))),
                             p(foot.add(new V(0, 0.8, 11)).add(dir.mul(5.5))),
                             1.3,

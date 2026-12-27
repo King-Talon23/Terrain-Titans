@@ -176,9 +176,10 @@ public final class LynxBody extends TitanBody {
                     new Limb(
                             bone.apply(name + "_upper"),
                             bone.apply(name + "_lower"),
-                            bone.apply(name + "_foot"),
-                            new Vector3d(),
-                            -2.2 * s,
+                            null,
+                            new Vector3d(
+                                    b[2].x() - b[1].x(), b[2].y() - b[1].y(), b[2].z() - b[1].z()),
+                            0,
                             -2.5 * s,
                             6.6 * s,
                             3.3 * s);
@@ -192,7 +193,7 @@ public final class LynxBody extends TitanBody {
             members.add(
                     new Member(
                             (d > 0 ? "left " : "right ") + (i < 2 ? "fore" : "hind") + " leg",
-                            new Bone[] {leg[i].upper, leg[i].lower, leg[i].end},
+                            new Bone[] {leg[i].upper, leg[i].lower},
                             leg[i],
                             d,
                             true,

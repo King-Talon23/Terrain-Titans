@@ -1,7 +1,5 @@
 package com.kingtalon23.titans.body;
 
-import static com.kingtalon23.titans.body.FlyingPerchController.*;
-
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -40,7 +38,7 @@ import java.util.function.Function;
 import javax.annotation.Nullable;
 
 public final class FlyingBody extends TitanBody {
-    static final Map<String, Map<String, Double>> ALL = new HashMap<>();
+    private static final Map<String, Map<String, Double>> ALL = new HashMap<>();
 
     public static void load(String kind) {
         Map<String, Double> m = new HashMap<>();
@@ -76,7 +74,7 @@ public final class FlyingBody extends TitanBody {
         return ALL.getOrDefault(kind, Map.of()).getOrDefault(key, d);
     }
 
-    double rad(String key, double d) {
+    private double rad(String key, double d) {
         return Math.toRadians(n(key, d));
     }
 
@@ -98,46 +96,31 @@ public final class FlyingBody extends TitanBody {
         SLEEP
     }
 
-    final Map<String, Double> my;
-
+    private final Map<String, Double> my;
     public final double s, q, stand, span;
-
-    final Bone[] neck;
-
-    final Bone[][] wing = new Bone[2][];
-
-    final double[] plate;
-
-    @Nullable final Bone tail;
-
-    final Limb[] legs = new Limb[2];
-
-    final Vector3d[] home = new Vector3d[2];
-
-    final List<Member> members = new ArrayList<>();
-
-    final List<Limb> limbs = new ArrayList<>();
-
-    final Random rng;
-
-    public final Land land = new Land();
-
+    private final Bone[] neck;
+    private final Bone[][] wing = new Bone[2][];
+    private final double[] plate;
+    @Nullable private final Bone tail;
+    private final Limb[] legs = new Limb[2];
+    private final Vector3d[] home = new Vector3d[2];
+    private final List<Member> members = new ArrayList<>();
+    private final List<Limb> limbs = new ArrayList<>();
+    private final Random rng;
+    public final FlyingPerchController.Land land = new FlyingPerchController.Land();
     public final TerritoryScout scout;
-
     public final boolean cones;
-
     public final boolean rocks;
 
     public boolean stills() {
         return cones || rocks;
     }
 
-    double perchLow, perched;
-    double lieP, lieR;
+    private double perchLow, perched;
+    private double lieP, lieR;
+    private boolean sloped;
 
-    boolean sloped;
-
-    boolean slope() {
+    private boolean slope() {
         double d = n("perchSlope", 0) * s,
                 fx = Math.sin(yaw),
                 fz = Math.cos(yaw),
@@ -159,39 +142,27 @@ public final class FlyingBody extends TitanBody {
         return true;
     }
 
-    boolean settled(double after) {
+    private boolean settled(double after) {
         return perched > after && (sloped || n("perchSlope", 0) <= 0 || perched > after + 20);
     }
 
-    @Nullable final Bone jaw, tail2;
-
-    final List<Bone> order = new ArrayList<>();
-
-    final Map<Bone, Quaterniond> coneRot = new HashMap<>();
-
-    final Vector3d crater = new Vector3d();
-
-    double coneDrop, coned, smokes, roars, stir, craterR;
-    boolean coneSleep, crusted;
-
-    final Map<String, Bone> bones = new HashMap<>();
-
+    @Nullable private final Bone jaw, tail2;
+    private final List<Bone> order = new ArrayList<>();
+    private final Map<Bone, Quaterniond> coneRot = new HashMap<>();
+    private final Vector3d crater = new Vector3d();
+    private double coneDrop, coned, smokes, roars, stir, craterR;
+    private boolean coneSleep, crusted;
+    private final Map<String, Bone> bones = new HashMap<>();
     @Nullable public java.util.function.Consumer<List<int[]>> crusts;
-
     @Nullable public Runnable uncrusts;
-
     @Nullable public Runnable paints, unpaints;
-
-    boolean painted;
+    private boolean painted;
 
     public Mode mode = Mode.GROUND;
-
     public Busy busy = Busy.NONE;
-
     public final Vector3d pos = new Vector3d();
-
-    double yaw, v, vy, turn, time, inMode, floor = Double.NaN;
-    final Spring pitch = new Spring(),
+    private double yaw, v, vy, turn, time, inMode, floor = Double.NaN;
+    private final Spring pitch = new Spring(),
             roll = new Spring(),
             crouch = new Spring(),
             power = new Spring(),
@@ -199,40 +170,24 @@ public final class FlyingBody extends TitanBody {
             brace = new Spring(),
             spread = new Spring(),
             fan = new Spring();
-
-    final Spring[] dip = {new Spring(), new Spring()};
-
-    double phase, lastBeat;
-
+    private final Spring[] dip = {new Spring(), new Spring()};
+    private double phase, lastBeat;
     double bodyYawFor;
-
     @Nullable public Vector3d round;
-
     double radius = 50, level = Double.NaN;
-
     int side = 1;
-
-    double bout, beats, ahead;
-
-    boolean beating;
-
+    private double bout, beats, ahead;
+    private boolean beating;
     @Nullable Vector3d place;
-
-    final Vector3d gate = new Vector3d();
-
-    boolean gated, flares;
-
-    double tries;
-
-    double busyFor, busyAt, pause, stepWait, sway, hopped, hopTakes, hopUp, walkTo;
-    final Vector3d hopFrom = new Vector3d(), hopOver = new Vector3d();
-    int last = 1, preens = 1;
-
-    boolean leaves;
-
-    final Vector3d gaze = new Vector3d();
-
-    double headYaw, headPitch, gazeFor, tilt, tiltTo, nod;
+    private final Vector3d gate = new Vector3d();
+    private boolean gated, flares;
+    private double tries;
+    private double busyFor, busyAt, pause, stepWait, sway, hopped, hopTakes, hopUp, walkTo;
+    private final Vector3d hopFrom = new Vector3d(), hopOver = new Vector3d();
+    private int last = 1, preens = 1;
+    private boolean leaves;
+    private final Vector3d gaze = new Vector3d();
+    private double headYaw, headPitch, gazeFor, tilt, tiltTo, nod;
 
     public FlyingBody(TitanShape g, Function<String, Bone> bone, long seed) {
         super(g, bone, "head");
@@ -398,7 +353,7 @@ public final class FlyingBody extends TitanBody {
         }
     }
 
-    void perch(TitanShape g, java.util.function.Function<String, Bone> bone) {
+    private void perch(TitanShape g, java.util.function.Function<String, Bone> bone) {
         double up = rad("perchUp", 78);
         TitanShape.Part body = g.parts.get(0);
         TitanShape.V rj = g.joint(body);
@@ -442,12 +397,12 @@ public final class FlyingBody extends TitanBody {
         return b.name.substring(b.name.lastIndexOf('.') + 1);
     }
 
-    static boolean has(TitanShape g, String n) {
+    private static boolean has(TitanShape g, String n) {
         for (TitanShape.Part p : g.parts) if (p.name.equals(n)) return true;
         return false;
     }
 
-    static TitanShape.Part part(TitanShape g, String n) {
+    private static TitanShape.Part part(TitanShape g, String n) {
         for (TitanShape.Part p : g.parts) if (p.name.equals(n)) return p;
         throw new IllegalArgumentException("no part " + n);
     }
@@ -642,7 +597,7 @@ public final class FlyingBody extends TitanBody {
         return time > heavy;
     }
 
-    double heavy;
+    private double heavy;
 
     @Override
     public double effort() {
@@ -846,11 +801,10 @@ public final class FlyingBody extends TitanBody {
         scout.hunts();
     }
 
-    @Nullable Vector3d wish;
+    @Nullable private Vector3d wish;
+    private double wished;
 
-    double wished;
-
-    void seeks(double dt) {
+    private void seeks(double dt) {
         double far = n("seeks", 70) * s + 12;
         for (int i = 0; i < 12; i++) {
             double a = rng.nextDouble() * 6.3, r = (far + 0.9 * span) * Math.sqrt(rng.nextDouble());
@@ -1001,7 +955,7 @@ public final class FlyingBody extends TitanBody {
                 : "fly, pass, swoop, land, hop, preen, sun, shake, threat, sleep";
     }
 
-    String acts(Busy b) {
+    private String acts(Busy b) {
         if (mode != Mode.GROUND) return "it must stand for that";
         halt();
         does(b);
@@ -1080,16 +1034,13 @@ public final class FlyingBody extends TitanBody {
     }
 
     public boolean stares, threat;
-
     public double wild;
+    private double faceYaw = Double.NaN;
+    private final Spring rears = new Spring(), sits = new Spring();
+    private final Vector3d foe = new Vector3d(), stood = new Vector3d();
+    private double menace, dartAt, dartNext, treadNext, comesNext, comesFor;
 
-    double faceYaw = Double.NaN;
-
-    final Spring rears = new Spring(), sits = new Spring();
-    final Vector3d foe = new Vector3d(), stood = new Vector3d();
-    double menace, dartAt, dartNext, treadNext, comesNext, comesFor;
-
-    boolean menaces(double dt) {
+    private boolean menaces(double dt) {
         if (!threat || busy != Busy.NONE || leaves) {
             menace = 0;
             return false;
@@ -1135,7 +1086,7 @@ public final class FlyingBody extends TitanBody {
         return true;
     }
 
-    double darts() {
+    private double darts() {
         double t = (menace - dartAt) / q;
         return menace == 0 || t < 0
                 ? 0
@@ -1144,11 +1095,9 @@ public final class FlyingBody extends TitanBody {
                         : t < 0.3 ? 1 : 1 - KinematicRig.ease((t - 0.3) / 0.5);
     }
 
-    @Nullable Vector3d pass;
-
-    double passYaw, passHigh, passFrom, passTo, passFast;
-
-    boolean lined;
+    @Nullable private Vector3d pass;
+    private double passYaw, passHigh, passFrom, passTo, passFast;
+    private boolean lined;
 
     public void over(
             Vector3d at, double way, double high, double before, double after, double fast) {
@@ -1167,14 +1116,14 @@ public final class FlyingBody extends TitanBody {
         up();
     }
 
-    boolean direct, turning;
+    private boolean direct, turning;
 
     public void comes(Vector3d at, double high, double after, double fast) {
         over(at, to(at), high, 60 * s, after, fast);
         direct = true;
     }
 
-    void passes(double dt) {
+    private void passes(double dt) {
         double sn = Math.sin(passYaw),
                 cs = Math.cos(passYaw),
                 dx = pos.x - pass.x,
@@ -1291,9 +1240,9 @@ public final class FlyingBody extends TitanBody {
         return water != null && !Double.isNaN(water.surface(x, z, y + 1));
     }
 
-    double leaveYaw, wets, calls = 6;
+    private double leaveYaw, wets, calls = 6;
 
-    void up() {
+    private void up() {
         if (mode != Mode.GROUND) return;
         if (Math.min(lift(0), lift(1)) < 0.5 || !head.alive() || down()) {
             round = null;
@@ -1333,11 +1282,10 @@ public final class FlyingBody extends TitanBody {
         super.halt();
     }
 
-    int probed;
+    private int probed;
+    private double refusedUp;
 
-    double refusedUp;
-
-    boolean probes() {
+    private boolean probes() {
         if (sky == null
                 || probed >= TerritoryScout.FEELS
                 || probed == 0 && scout.sure(place.x, place.z)) return true;
@@ -1376,7 +1324,7 @@ public final class FlyingBody extends TitanBody {
         return true;
     }
 
-    int refused;
+    private int refused;
 
     @Override
     void tick(double dt, Ground land0) {
@@ -1439,14 +1387,14 @@ public final class FlyingBody extends TitanBody {
         pose(dt);
     }
 
-    void to(Mode m) {
+    private void to(Mode m) {
         if (m == mode) return;
         mode = m;
         inMode = 0;
         log.accept(posture() + String.format(", %.0f over the ground", pos.y - stand - floor));
     }
 
-    double lift(int i) {
+    private double lift(int i) {
         double a = 0, all = 0;
         for (int k = 0; k < wing[i].length; k++) {
             all += plate[k];
@@ -1455,7 +1403,7 @@ public final class FlyingBody extends TitanBody {
         return all == 0 ? 0 : a / all;
     }
 
-    void takeOver(Ground world) {
+    private void takeOver(Ground world) {
         started = true;
         pos.set(root.pos);
         if (scout.home.lengthSquared() == 0) scout.home.set(pos);
@@ -1496,7 +1444,7 @@ public final class FlyingBody extends TitanBody {
         gaze.set(face()).add(Math.sin(yaw) * 60, 0, Math.cos(yaw) * 60);
     }
 
-    double over(double dirX, double dirZ) {
+    private double over(double dirX, double dirZ) {
         double top = floor;
         for (int i = 0; i <= 8; i++)
             for (int k = -1; k <= 1; k++) {
@@ -1516,9 +1464,9 @@ public final class FlyingBody extends TitanBody {
                         : n("clear", 12) * s);
     }
 
-    double room = 1.2;
+    private double room = 1.2;
 
-    double wings(double tilt) {
+    private double wings(double tilt) {
         double lo = -1.2, hi = 1.2, free = 1.2;
         for (int side = -1; side <= 1; side += 2)
             for (int i = 0; i < 3; i++)
@@ -1541,7 +1489,7 @@ public final class FlyingBody extends TitanBody {
         return lo > hi ? 0.5 * (lo + hi) : KinematicRig.clamp(tilt, lo, hi);
     }
 
-    double steep(double way, double fast) {
+    private double steep(double way, double fast) {
         double x = Math.sin(way), z = Math.cos(way), most = -1e9;
         for (int i = 0; i <= 7; i++)
             for (int k = -1; k <= 1; k++) {
@@ -1561,9 +1509,9 @@ public final class FlyingBody extends TitanBody {
         return most;
     }
 
-    double veer;
+    private double veer;
 
-    double clear(double want, double fast) {
+    private double clear(double want, double fast) {
         double can = 0.75 * n("climbs", 5.5) * q;
         if (steep(want, fast) < can && steep(yaw, fast) < 1.4 * can) {
             veer = 0;
@@ -1587,16 +1535,15 @@ public final class FlyingBody extends TitanBody {
         return to;
     }
 
-    @Nullable Vector3d watcher;
-
-    double reach = 1e9;
+    @Nullable private Vector3d watcher;
+    private double reach = 1e9;
 
     public void seen(@Nullable Vector3d by, double far) {
         watcher = by == null ? null : new Vector3d(by);
         reach = far;
     }
 
-    double turnsAt() {
+    private double turnsAt() {
         return reach - 100 * s - 25;
     }
 
@@ -1607,7 +1554,7 @@ public final class FlyingBody extends TitanBody {
                         > turnsAt() + n("home", 250);
     }
 
-    void turnsBack() {
+    private void turnsBack() {
         if (watcher == null || pos.distance(watcher) < turnsAt()) return;
         if (pass == null
                 && round != null
@@ -1640,7 +1587,7 @@ public final class FlyingBody extends TitanBody {
                 pos.z + Math.cos(yaw) * v * seconds);
     }
 
-    final int[] past = {0};
+    private final int[] past = {0};
 
     @Override
     public void stays() {
@@ -1705,7 +1652,7 @@ public final class FlyingBody extends TitanBody {
         return true;
     }
 
-    void air(double dt) {
+    private void air(double dt) {
         if (ban != null && !ban.none()) {
             if (round != null && ban.far(round.x, round.z) < radius) {
                 double[] o = ban.out(round.x, round.z, radius + 2);
@@ -1771,7 +1718,7 @@ public final class FlyingBody extends TitanBody {
                 round != null && Math.hypot(pos.x - round.x, pos.z - round.z) < 1.5 * radius);
     }
 
-    void fly(double dt, double want, double high, double fast, boolean rises) {
+    private void fly(double dt, double want, double high, double fast, boolean rises) {
         double dirX = Math.sin(yaw),
                 dirZ = Math.cos(yaw),
                 least = over(dirX, dirZ),
@@ -1854,7 +1801,7 @@ public final class FlyingBody extends TitanBody {
         fan.to(0.5 * Math.abs(lean), 2 / q, dt);
     }
 
-    void leap(double dt) {
+    private void leap(double dt) {
         double t = inMode / q, down = 0.55;
         if (t < down) {
             crouch.to(0.34, 7 / q, dt);
@@ -1911,7 +1858,7 @@ public final class FlyingBody extends TitanBody {
         }
     }
 
-    void approach() {
+    private void approach() {
         double far = n("approach", 85) * s,
                 best = 1e9,
                 from = Math.atan2(pos.x - place.x, pos.z - place.z);
@@ -1963,7 +1910,7 @@ public final class FlyingBody extends TitanBody {
                         && pos.y < gate.y + 14 * s;
     }
 
-    void landing(double dt, Ground world) {
+    private void landing(double dt, Ground world) {
         if (place == null) {
             to(Mode.AIR);
             return;
@@ -2050,7 +1997,7 @@ public final class FlyingBody extends TitanBody {
         if (over < 0.25 * s && d < 2.5 * s || inMode > 200) touch(world);
     }
 
-    void touch(Ground world) {
+    private void touch(Ground world) {
         for (int i = 0; i < 2; i++)
             if (legs[i].alive()) {
                 legs[i].capture();
@@ -2076,7 +2023,7 @@ public final class FlyingBody extends TitanBody {
         to(Mode.GROUND);
     }
 
-    void fall(double dt, Ground world) {
+    private void fall(double dt, Ground world) {
         double l = lift(0), r = lift(1), one = Math.max(l, r);
         vy += (-(one < 0.4 ? 30 : 13) * q - vy) * (1 - Math.exp(-0.9 * dt / q));
         v *= Math.exp(-0.25 * dt / q);
@@ -2095,7 +2042,7 @@ public final class FlyingBody extends TitanBody {
         if (pos.y - belly() <= floor) crashes(world);
     }
 
-    void ground(double dt, Ground world) {
+    private void ground(double dt, Ground world) {
         busyAt += dt;
         pause -= dt;
         stepWait -= dt;
@@ -2262,9 +2209,9 @@ public final class FlyingBody extends TitanBody {
         tremble = shiver;
     }
 
-    double tremble;
+    private double tremble;
 
-    double strays(int i) {
+    private double strays(int i) {
         Vector3d h = under(i, yaw);
         double tw =
                 Math.abs(
@@ -2276,12 +2223,12 @@ public final class FlyingBody extends TitanBody {
         return Math.hypot(legs[i].at.x - h.x, legs[i].at.z - h.z) + 6 * s * Math.max(0, tw - 0.15);
     }
 
-    Vector3d under(int i, double yaw) {
+    private Vector3d under(int i, double yaw) {
         double c = Math.cos(yaw), n = Math.sin(yaw), x = home[i].x, z = home[i].z;
         return new Vector3d(pos.x + c * x + n * z, 0, pos.z - n * x + c * z);
     }
 
-    boolean step(int i, double speed, double takes, Ground world, double high) {
+    private boolean step(int i, double speed, double takes, Ground world, double high) {
         Limb l = legs[i];
         if (!l.alive()) return false;
         double yawThen = yaw + turn * takes, lead = speed * takes * (1 + 0.5);
@@ -2314,7 +2261,7 @@ public final class FlyingBody extends TitanBody {
         return true;
     }
 
-    void heights(double dt, Ground world) {
+    private void heights(double dt, Ground world) {
         double y = 0;
         int n = 0;
         for (Limb l : legs)
@@ -2383,7 +2330,7 @@ public final class FlyingBody extends TitanBody {
         hopUp = Math.max(0, hopOver.y - hopFrom.y) + high;
     }
 
-    void hopping(double dt, Ground world) {
+    private void hopping(double dt, Ground world) {
         double get = 0.36 * q, t = busyAt - get;
         yaw =
                 KinematicRig.wrap(
@@ -2451,7 +2398,7 @@ public final class FlyingBody extends TitanBody {
         }
     }
 
-    void pose(double dt) {
+    private void pose(double dt) {
         unlift();
         double beat = n("beat", 0.42) / q, was = phase;
         boolean hard = mode == Mode.LEAP || flares || mode == Mode.FALL;
@@ -2559,7 +2506,7 @@ public final class FlyingBody extends TitanBody {
         }
     }
 
-    void aboveGround() {
+    private void aboveGround() {
         if (!(shape instanceof DragonShape d) || chains == null) return;
         Vector3d p = new Vector3d();
         aimRot.clear();
@@ -2615,39 +2562,36 @@ public final class FlyingBody extends TitanBody {
         }
     }
 
-    double ground(double x, double z) {
+    private double ground(double x, double z) {
         double g = land.known(x, z);
         return Double.isNaN(g) ? floor : g;
     }
 
-    final Map<Bone, Quaterniond> lifted = new HashMap<>();
+    private final Map<Bone, Quaterniond> lifted = new HashMap<>();
+    private final Map<Bone, Quaterniond> aimRot = new HashMap<>();
+    private final Map<Bone, Vector3d> aimPos = new HashMap<>();
 
-    final Map<Bone, Quaterniond> aimRot = new HashMap<>();
-
-    final Map<Bone, Vector3d> aimPos = new HashMap<>();
-
-    Quaterniond rotOf(Bone b) {
+    private Quaterniond rotOf(Bone b) {
         Quaterniond r = aimRot.get(b);
         return r != null ? r : b.rot;
     }
 
-    Vector3d posOf(Bone b) {
+    private Vector3d posOf(Bone b) {
         Vector3d p = aimPos.get(b);
         return p != null ? p : b.pos;
     }
 
-    void unlift() {
+    private void unlift() {
         if (lifted.isEmpty()) return;
         for (Map.Entry<Bone, Quaterniond> e : lifted.entrySet()) e.getKey().local.set(e.getValue());
         lifted.clear();
         for (Bone b : order) b.follow();
     }
 
-    @Nullable List<Bone[]> chains;
+    @Nullable private List<Bone[]> chains;
+    private final Map<Bone, Double> chainReach = new HashMap<>();
 
-    final Map<Bone, Double> chainReach = new HashMap<>();
-
-    void smoke(double dt) {
+    private void smoke(double dt) {
         if ((smokes -= dt) > 0 || !head.alive()) return;
         boolean up = mode != Mode.GROUND;
         smokes =
@@ -2661,7 +2605,7 @@ public final class FlyingBody extends TitanBody {
         shows.at("vent", vent(), (up ? 1.2 : 0.8 + 0.6 * stir) * q);
     }
 
-    void cone(double dt) {
+    private void cone(double dt) {
         if (!stills()) return;
         if (cones) smoke(dt);
         double was = coned;
@@ -2724,7 +2668,7 @@ public final class FlyingBody extends TitanBody {
         }
     }
 
-    List<int[]> crust() {
+    private List<int[]> crust() {
         java.util.Set<Long> own = new java.util.HashSet<>();
         List<long[]> heads = new ArrayList<>();
         double floorY = vent().y - 3 * s;
@@ -2763,15 +2707,15 @@ public final class FlyingBody extends TitanBody {
         return out;
     }
 
-    double headSide() {
+    private double headSide() {
         return KinematicRig.wrap(headYaw - yaw);
     }
 
-    static double window(double u, double from, double to) {
+    private static double window(double u, double from, double to) {
         return KinematicRig.ease((u - from) / (to - from));
     }
 
-    void wings(double dt, double p) {
+    private void wings(double dt, double p) {
         double lean = KinematicRig.clamp(roll.x, -0.6, 0.6);
         for (int i = 0; i < 2; i++) {
             int d = i == 0 ? 1 : -1;
@@ -2938,7 +2882,7 @@ public final class FlyingBody extends TitanBody {
         }
     }
 
-    void legs(double dt) {
+    private void legs(double dt) {
         boolean stands = mode == Mode.GROUND || mode == Mode.LEAP && inMode / q < 0.55;
         Quaterniond face = new Quaterniond().rotationY(yaw);
         for (int i = 0; i < 2; i++) {
@@ -2971,7 +2915,7 @@ public final class FlyingBody extends TitanBody {
         }
     }
 
-    void head(double dt) {
+    private void head(double dt) {
         if (neck.length == 0 || !neck[0].alive()) return;
         boolean fliesNow = flies();
         double wantYaw = yaw, wantPitch = fliesNow ? 0.16 : 0.1, quick = 5;
@@ -3185,7 +3129,7 @@ public final class FlyingBody extends TitanBody {
         head.follow();
     }
 
-    Vector3d clear(Vector3d to) {
+    private Vector3d clear(Vector3d to) {
         if (!(shape instanceof DragonShape d) || !head.alive()) return to;
         Vector3d tip = beakTip(), p = new Vector3d();
         double low = tip.y;
@@ -3200,13 +3144,11 @@ public final class FlyingBody extends TitanBody {
         return to.y >= y ? to : new Vector3d(to.x, y, to.z);
     }
 
-    double settles;
+    private double settles;
+    private final double[] ik = new double[6];
+    private boolean warm;
 
-    final double[] ik = new double[6];
-
-    boolean warm;
-
-    void pecksAt(Vector3d to) {
+    private void pecksAt(Vector3d to) {
         if (neck.length < 2 || !neck[1].alive() || !head.alive()) return;
         Bone[] b = {neck[0], neck[1], head};
         if (!warm) {
@@ -3260,21 +3202,17 @@ public final class FlyingBody extends TitanBody {
             }
     }
 
-    @Nullable SkyStrike act;
+    @Nullable private SkyStrike act;
+    private double downFor;
+    private final Map<Bone, double[]> boxes = new HashMap<>();
+    private final Vector3d beakEnd = new Vector3d(), tailEnd = new Vector3d();
+    private double tailLift;
 
-    double downFor;
-
-    final Map<Bone, double[]> boxes = new HashMap<>();
-
-    final Vector3d beakEnd = new Vector3d(), tailEnd = new Vector3d();
-
-    double tailLift;
-
-    double belly() {
+    private double belly() {
         return n("belly", 11.5) * s;
     }
 
-    boolean down() {
+    private boolean down() {
         return downFor > 0;
     }
 
@@ -3298,13 +3236,13 @@ public final class FlyingBody extends TitanBody {
         return legs[i].alive();
     }
 
-    double from(Bone b, Vector3d p) {
+    private double from(Bone b, Vector3d p) {
         double[] c = boxes.get(b);
         Vector3d l = rotOf(b).transformInverse(new Vector3d(p).sub(posOf(b)));
         return Math.sqrt(sq(l.x, c[0], c[3]) + sq(l.y, c[1], c[4]) + sq(l.z, c[2], c[5]));
     }
 
-    static double sq(double v, double lo, double hi) {
+    private static double sq(double v, double lo, double hi) {
         double d = v < lo ? lo - v : v > hi ? v - hi : 0;
         return d * d;
     }
@@ -3386,7 +3324,7 @@ public final class FlyingBody extends TitanBody {
         return n == 0 ? m.set(root.pos).sub(0, belly(), 0) : m.div(n);
     }
 
-    double lowest() {
+    private double lowest() {
         double y = 1e9;
         Vector3d p = new Vector3d();
         for (Limb l : legs)
@@ -3407,7 +3345,7 @@ public final class FlyingBody extends TitanBody {
         return y > 1e8 ? pos.y - belly() : y;
     }
 
-    static final Set<String> STANDING =
+    private static final Set<String> STANDING =
             Set.of(
                     "peck",
                     "wingslap",
@@ -3428,7 +3366,7 @@ public final class FlyingBody extends TitanBody {
         return true;
     }
 
-    boolean strikes() {
+    private boolean strikes() {
         return head.alive() || Math.max(lift(0), lift(1)) > 0.4 || claw(0) || claw(1);
     }
 
@@ -3608,7 +3546,7 @@ public final class FlyingBody extends TitanBody {
         return act = new SkyStrike(this, m, at);
     }
 
-    void ends() {
+    private void ends() {
         boolean flew = act.flies;
         act = null;
         if (mode == Mode.GROUND) {
@@ -3622,7 +3560,7 @@ public final class FlyingBody extends TitanBody {
         }
     }
 
-    void stoops(double dt) {
+    private void stoops(double dt) {
         SkyStrike a = act;
         double cruise = n("speed", 17) * q,
                 left = a.meets(),
@@ -3727,7 +3665,7 @@ public final class FlyingBody extends TitanBody {
         level = pos.y;
     }
 
-    void hovers(double dt) {
+    private void hovers(double dt) {
         SkyStrike a = act;
         double cruise = n("speed", 17) * q,
                 dx = a.strike.x - pos.x,
@@ -3769,7 +3707,7 @@ public final class FlyingBody extends TitanBody {
         level = pos.y;
     }
 
-    void blindly(double dt) {
+    private void blindly(double dt) {
         if (place != null) return;
         pass = null;
         wish = null;
@@ -3787,7 +3725,7 @@ public final class FlyingBody extends TitanBody {
                         scout.high(round.x, round.z, radius) + stand + 14 * s);
     }
 
-    void crashes(Ground world) {
+    private void crashes(Ground world) {
         pos.y = floor + stand;
         crouch.set(1 - belly() / stand);
         downFor = (1.7 + KinematicRig.clamp(-vy / (20 * q), 0, 1.5)) * q;
@@ -3813,8 +3751,8 @@ public final class FlyingBody extends TitanBody {
         to(Mode.GROUND);
     }
 
-    double died = -1, restFor, tips = 1, fellAt, high0, slopePitch, slopeRoll, dusts;
-    boolean stood0, crashed;
+    private double died = -1, restFor, tips = 1, fellAt, high0, slopePitch, slopeRoll, dusts;
+    private boolean stood0, crashed;
 
     @Override
     public boolean dies() {
@@ -3856,7 +3794,7 @@ public final class FlyingBody extends TitanBody {
         return died > 40 || restFor > 1.1;
     }
 
-    double lies() {
+    private double lies() {
         double f = land.top(pos.x, pos.z, pos.y - belly()),
                 sn = Math.sin(yaw),
                 cs = Math.cos(yaw),
@@ -3872,7 +3810,7 @@ public final class FlyingBody extends TitanBody {
         return Math.max(floor, Double.isNaN(n + t) ? floor : (n + t) / 2 - s);
     }
 
-    void dying(double dt) {
+    private void dying(double dt) {
         died += dt / q;
         double t = died, low = lies() + belly();
         fold.to(crashed ? 0.05 : stood0 ? 0 : 0.2, (stood0 ? 3 : 2) / q, dt);
@@ -3938,7 +3876,7 @@ public final class FlyingBody extends TitanBody {
         pos.z += Math.cos(yaw) * v * dt;
     }
 
-    void lands() {
+    private void lands() {
         crashed = true;
         fellAt = died;
         vy = 0;
@@ -3947,7 +3885,7 @@ public final class FlyingBody extends TitanBody {
         log.accept("comes down on its breast");
     }
 
-    double[] hangs(int i) {
+    private double[] hangs(int i) {
         int d = i == 0 ? 1 : -1;
         double flaps = 0.12 * Math.sin(died * 7 + i * 1.9);
         if (!crashed)

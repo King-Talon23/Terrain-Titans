@@ -43,14 +43,11 @@ import javax.annotation.Nullable;
 
 public final class DestructibleTerrain {
     static final int MAX_DEBRIS_GRIDS = 14;
-
     static final int MAX_TOTAL_GRIDS = 30;
 
     static final int MAX_STRESS_CELLS = 8192;
-
     static final double STRESS_DECAY_SEC = 20.0;
-
-    static final double[] LEAD_FRACS = {0.33, 0.66, 1.0};
+    private static final double[] LEAD_FRACS = {0.33, 0.66, 1.0};
 
     static boolean displaceBlockToRimPublic(
             World w,
@@ -114,7 +111,7 @@ public final class DestructibleTerrain {
         return true;
     }
 
-    static boolean displaceBlockToRim(
+    private static boolean displaceBlockToRim(
             World w,
             SleepingTitanManager.Eye eye,
             int x,
@@ -149,9 +146,9 @@ public final class DestructibleTerrain {
         return true;
     }
 
-    static final Map<World, Map<Long, Long>> PENDING_DETACH = new WeakHashMap<>();
+    private static final Map<World, Map<Long, Long>> PENDING_DETACH = new WeakHashMap<>();
 
-    static final class DelayedRelease {
+    private static final class DelayedRelease {
         final World w;
         final TitanPart part;
         final List<int[]> island;
@@ -177,9 +174,9 @@ public final class DestructibleTerrain {
         }
     }
 
-    static final List<DelayedRelease> DELAYED_RELEASES = new ArrayList<>();
+    private static final List<DelayedRelease> DELAYED_RELEASES = new ArrayList<>();
 
-    static void tickDelayedReleases(World w) {
+    private static void tickDelayedReleases(World w) {
         if (DELAYED_RELEASES.isEmpty()) return;
         int releasedThisTick = 0;
         for (int i = DELAYED_RELEASES.size() - 1; i >= 0; i--) {
@@ -220,7 +217,8 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void depenetrateFromActiveTitans(TitanPart debrisPart, RubbleBodySimulator.Body b) {
+    private static void depenetrateFromActiveTitans(
+            TitanPart debrisPart, RubbleBodySimulator.Body b) {
         double bestNeed = 0.0, bestOutX = 0.0, bestOutZ = 0.0, bestMinV = 0.0;
         for (TitanPart tp : TitanEngine.parts) {
             if (tp == debrisPart
@@ -265,7 +263,7 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void sweepFloatingOrphans(World w, List<int[]> cleared) {
+    private static void sweepFloatingOrphans(World w, List<int[]> cleared) {
         if (cleared == null || cleared.isEmpty() || !w.isAlive()) return;
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
         int minY = Integer.MAX_VALUE;
@@ -335,40 +333,34 @@ public final class DestructibleTerrain {
         return true;
     }
 
-    static void markPending(World w, List<int[]> island) {
+    private static void markPending(World w, List<int[]> island) {
         Map<Long, Long> map = PENDING_DETACH.computeIfAbsent(w, k -> new HashMap<>());
         long exp = System.currentTimeMillis() + 5000L;
         for (int[] c : island) map.put(TitanShape.key(c[0], c[1], c[2]), exp);
     }
 
-    static void unmarkPending(World w, List<int[]> island) {
+    private static void unmarkPending(World w, List<int[]> island) {
         Map<Long, Long> map = PENDING_DETACH.get(w);
         if (map == null) return;
         for (int[] c : island) map.remove(TitanShape.key(c[0], c[1], c[2]));
     }
 
-    static final class StressEntry {
+    private static final class StressEntry {
         double value;
         double updatedAt;
     }
 
-    static final Map<World, Map<Long, StressEntry>> stressByWorld = new WeakHashMap<>();
+    private static final Map<World, Map<Long, StressEntry>> stressByWorld = new WeakHashMap<>();
+    private static final Map<TitanPart, int[]> boundsCache = new WeakHashMap<>();
+    private static final Map<TitanPart, Double> lastIceCrustByRoot = new WeakHashMap<>();
+    private static final Map<World, List<double[]>> recentIceBreaks = new WeakHashMap<>();
+    private static final Map<World, List<CrackDisplay>> activeCracks = new WeakHashMap<>();
 
-    static final Map<TitanPart, int[]> boundsCache = new WeakHashMap<>();
+    private record CrackDisplay(double expiresAt, int[] sec, short[] at) {}
 
-    static final Map<TitanPart, Double> lastIceCrustByRoot = new WeakHashMap<>();
-
-    static final Map<World, List<double[]>> recentIceBreaks = new WeakHashMap<>();
-
-    static final Map<World, List<CrackDisplay>> activeCracks = new WeakHashMap<>();
-
-    record CrackDisplay(double expiresAt, int[] sec, short[] at) {}
-
-    static final int[] COMPACT_IDS = new int[2];
-
-    static boolean compactResolved;
-
-    static int debrisSeq;
+    private static final int[] COMPACT_IDS = new int[2];
+    private static boolean compactResolved;
+    private static int debrisSeq;
 
     public static void closed(World w) {
         stressByWorld.remove(w);
@@ -387,7 +379,7 @@ public final class DestructibleTerrain {
         lastIceCrustByRoot.clear();
     }
 
-    static void recordIceBreak(World w, double x, double z) {
+    private static void recordIceBreak(World w, double x, double z) {
         double now = nowSec();
         List<double[]> list = recentIceBreaks.computeIfAbsent(w, ignored -> new ArrayList<>());
         list.removeIf(e -> now - e[2] > 14.0);
@@ -407,11 +399,11 @@ public final class DestructibleTerrain {
         return false;
     }
 
-    static double nowSec() {
+    private static double nowSec() {
         return System.nanoTime() / 1e9;
     }
 
-    static void resolveCompactIds() {
+    private static void resolveCompactIds() {
         if (compactResolved) return;
         compactResolved = true;
         try {
@@ -421,7 +413,7 @@ public final class DestructibleTerrain {
         }
     }
 
-    static int classifyLive(int id, int y, int groundY) {
+    private static int classifyLive(int id, int y, int groundY) {
         if (id <= 0) return KIND_AIR;
         String n = TitanEngine.blockName(id);
         if (!TitanEngine.isSolid(id)
@@ -457,7 +449,7 @@ public final class DestructibleTerrain {
         return id > 0 && classifyLive(id, y, groundY) == KIND_STRUCTURE;
     }
 
-    static Vector3d alignImpactVelocityWithMotion(
+    public static Vector3d alignImpactVelocityWithMotion(
             Vector3d avgVel,
             boolean locomotionImpact,
             double bodyYaw,
@@ -476,7 +468,7 @@ public final class DestructibleTerrain {
         return out;
     }
 
-    static int[] boundsOf(TitanPart p) {
+    private static int[] boundsOf(TitanPart p) {
         return boundsCache.computeIfAbsent(
                 p,
                 part -> {
@@ -501,13 +493,13 @@ public final class DestructibleTerrain {
                 });
     }
 
-    static boolean isFootPart(TitanPart p) {
+    private static boolean isFootPart(TitanPart p) {
         return p.sole != null
                 || p.name.endsWith("_foot")
                 || (p.name.contains("leg_") && p.name.endsWith("_lower"));
     }
 
-    static int attachedBlocks(TitanPart root) {
+    private static int attachedBlocks(TitanPart root) {
         int total = 0;
         for (TitanPart p : TitanEngine.parts) {
             if ((p.state == State.ATTACHED || p.state == State.HOVER)
@@ -516,27 +508,18 @@ public final class DestructibleTerrain {
         return total;
     }
 
-    static int pendingSpawnGrids = 0;
+    private static int pendingSpawnGrids = 0;
 
-    static int countDebrisGrids() {
-        int n = DELAYED_RELEASES.size() + pendingSpawnGrids;
-        for (DebrisPhysicsManager f : DebrisPhysicsManager.all)
-            if (f.felled() && !f.isSettling()) n++;
-        return n;
+    private static int countDebrisGrids() {
+        return ChunkGridBudget.snapshot(TitanEngine.world).debrisTotal();
     }
 
     static int countNearbyGrids(World w, Vector3d near) {
-        int n = pendingSpawnGrids;
-        for (TitanPart p : TitanEngine.parts) {
-            if (p.grid == null || p.state == State.SETTLED) continue;
-            DebrisPhysicsManager pf = DebrisPhysicsManager.of(p);
-            if (pf != null && pf.isSettling()) continue;
-            if (near == null || p.pos.distanceSquared(near) <= 160.0 * 160.0) n++;
-        }
-        return n;
+        return ChunkGridBudget.snapshotAt(w, near, 24.0).total();
     }
 
-    static List<int[]> findProtrudingNub(int sx, int sy, int sz, BlockQuery q, int maxBlocks) {
+    public static List<int[]> findProtrudingNub(
+            int sx, int sy, int sz, BlockQuery q, int maxBlocks) {
         if (q.kind(sx, sy, sz) == KIND_AIR || q.kind(sx, sy, sz) == KIND_SOFT) return List.of();
         List<int[]> cap = new ArrayList<>(maxBlocks + 1);
         Set<Long> seen = new HashSet<>();
@@ -868,7 +851,7 @@ public final class DestructibleTerrain {
         if (stressMap.size() > MAX_STRESS_CELLS) pruneStress(stressMap, tNow);
     }
 
-    static void collapseCrustSlab(World w, TitanPart root, List<int[]> crustBlocks) {
+    private static void collapseCrustSlab(World w, TitanPart root, List<int[]> crustBlocks) {
         if (root.walker == null || crustBlocks.isEmpty()) return;
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
         Store<EntityStore> es = w.getEntityStore().getStore();
@@ -931,9 +914,7 @@ public final class DestructibleTerrain {
             int gridCap = !Double.isNaN(surf) ? 30 : MAX_TOTAL_GRIDS;
             int debrisCap = !Double.isNaN(surf) ? 14 : MAX_DEBRIS_GRIDS;
             if (activeDebris >= debrisCap || totalGrids >= gridCap) {
-                if (!DebrisPhysicsManager.crumbleSmallestShard(w, MIN_HERO_ISLAND_BLOCKS)) {
-                    DebrisPhysicsManager.forceSettleOldest(w);
-                }
+                DebrisPhysicsManager.retireBestDebris(w, true);
                 activeDebris = countDebrisGrids();
                 totalGrids = countNearbyGrids(w, impactPt);
             }
@@ -1537,7 +1518,7 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void fractureStructure(
+    private static void fractureStructure(
             World w,
             TitanPart root,
             List<int[]> rawSeam,
@@ -1841,8 +1822,7 @@ public final class DestructibleTerrain {
                     int activeDebris = countDebrisGrids();
                     int totalGrids = countNearbyGrids(w, impactPt);
                     if (activeDebris >= MAX_DEBRIS_GRIDS || totalGrids >= MAX_TOTAL_GRIDS) {
-                        if (!DebrisPhysicsManager.crumbleSmallestShard(w, MIN_HERO_ISLAND_BLOCKS))
-                            DebrisPhysicsManager.forceSettleOldest(w);
+                        DebrisPhysicsManager.retireBestDebris(w, true);
                         activeDebris = countDebrisGrids();
                         totalGrids = countNearbyGrids(w, impactPt);
                     }
@@ -1974,8 +1954,9 @@ public final class DestructibleTerrain {
                                     0,
                                     broken.size() % 4 == 0 ? 0 : BlockReleaseQueue.SILENT);
                             broken.add(new int[] {bx, by, bz, id});
+                            int seamCap = BlockEntityPool.recommendedBurstCap(w, 16);
                             String bKey = TitanEngine.blockName(id);
-                            if (bKey != null && !bKey.isEmpty()) {
+                            if (bKey != null && !bKey.isEmpty() && broken.size() <= seamCap) {
                                 Vector3d sp = new Vector3d(bx + 0.5, by + 0.5, bz + 0.5);
                                 double spread = (TitanEngine.rng.nextDouble() - 0.5) * 6.5;
                                 double fwd =
@@ -2146,8 +2127,7 @@ public final class DestructibleTerrain {
             }
 
             if (!ChunkGridBudget.canSpawnDebrisGrid(w)) {
-                if (!DebrisPhysicsManager.crumbleSmallestShard(w, MIN_HERO_ISLAND_BLOCKS))
-                    DebrisPhysicsManager.forceSettleOldest(w);
+                DebrisPhysicsManager.retireBestDebris(w, true);
             }
 
             int ax = Integer.MAX_VALUE, ay = ax, az = ax, bx = Integer.MIN_VALUE, by = bx, bz = bx;
@@ -2266,7 +2246,7 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void burstIslandToBlockEntities(
+    private static void burstIslandToBlockEntities(
             World w,
             Store<EntityStore> es,
             SleepingTitanManager.Eye eye,
@@ -2277,13 +2257,17 @@ public final class DestructibleTerrain {
             double horizSpeed,
             int groundY) {
         if (island.isEmpty()) return;
+        int maxSpawns = BlockEntityPool.recommendedBurstCap(w, Math.min(20, island.size()));
+        int stride = Math.max(1, island.size() / Math.max(1, maxSpawns));
         int spawned = 0;
+        List<int[]> overflow = new ArrayList<>();
         for (int i = 0; i < island.size(); i++) {
             int[] c = island.get(i);
             if (!eye.at(c[0], c[1], c[2])) continue;
-            WorldBlockEditor.setBlock(w, c[0], c[1], c[2], c[3], 0, 0, 0, BlockReleaseQueue.SILENT);
             String bKey = TitanEngine.blockName(c[3]);
-            if (bKey != null && !bKey.isEmpty() && spawned < 24) {
+            if (bKey != null && !bKey.isEmpty() && spawned < maxSpawns && i % stride == 0) {
+                WorldBlockEditor.setBlock(
+                        w, c[0], c[1], c[2], c[3], 0, 0, 0, BlockReleaseQueue.SILENT);
                 Vector3d sp = new Vector3d(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5);
                 Vector3d out = new Vector3d(sp).sub(impactPt);
                 if (out.lengthSquared() > 1e-4)
@@ -2295,13 +2279,16 @@ public final class DestructibleTerrain {
                                 (TitanEngine.rng.nextDouble() - 0.5) * 7.5,
                                 (TitanEngine.rng.nextDouble() - 0.5) * 7.5,
                                 (TitanEngine.rng.nextDouble() - 0.5) * 7.5);
-                boolean fullStone = spawned < 16;
+                boolean fullStone = spawned < Math.max(2, (maxSpawns * 2) / 3);
                 float sc = fullStone ? 1.0f : (0.65f + TitanEngine.rng.nextFloat() * 0.25f);
                 BlockEntityPool.spawn(
                         w, es, bKey, c[3], sp, new Quaterniond(), out, sw, sc, fullStone);
                 spawned++;
+            } else {
+                overflow.add(c);
             }
         }
+        if (!overflow.isEmpty()) cascadeDrop(w, eye, overflow, groundY);
         int[] c0 = island.get(0);
         SleepingTitanManager.dust(
                 es,
@@ -2313,7 +2300,7 @@ public final class DestructibleTerrain {
                 TitanEngine.blockName(c0[3]));
     }
 
-    static final Map<Long, Double> secondaryCooldown = new HashMap<>();
+    private static final Map<Long, Double> secondaryCooldown = new HashMap<>();
 
     static void handleSecondaryImpact(World w, Vector3d hitAt, Vector3d inVel, double impactForce) {
         if (!w.isAlive() || impactForce < 10.0 || TitanCombatController.nearSpawn(w, hitAt)) return;
@@ -2655,8 +2642,7 @@ public final class DestructibleTerrain {
             if (piece.size() < MIN_TOPPLE_BLOCKS) continue;
             int activeDebris = countDebrisGrids(), totalGrids = countNearbyGrids(w, hitAt);
             if (activeDebris >= MAX_DEBRIS_GRIDS || totalGrids >= MAX_TOTAL_GRIDS) {
-                if (!DebrisPhysicsManager.crumbleSmallestShard(w, MIN_HERO_ISLAND_BLOCKS))
-                    DebrisPhysicsManager.forceSettleOldest(w);
+                DebrisPhysicsManager.retireBestDebris(w, true);
                 activeDebris = countDebrisGrids();
                 totalGrids = countNearbyGrids(w, hitAt);
             }
@@ -2727,7 +2713,8 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void sweepHangingFoliage(World w, SleepingTitanManager.Eye eye, List<int[]> removed) {
+    private static void sweepHangingFoliage(
+            World w, SleepingTitanManager.Eye eye, List<int[]> removed) {
         if (removed == null || removed.isEmpty() || !w.isAlive()) return;
         OverhangCollapseTracker.decayLeaves(w, removed);
         int[][] dirs = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -2756,7 +2743,7 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void scatterSliverToHeap(
+    private static void scatterSliverToHeap(
             World w, SleepingTitanManager.Eye eye, List<int[]> sliver, int groundY) {
         if (sliver.isEmpty()) return;
         double cx = 0, cz = 0;
@@ -2796,7 +2783,7 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void cascadeDrop(
+    private static void cascadeDrop(
             World w, SleepingTitanManager.Eye eye, List<int[]> island, int groundY) {
         island.sort((a, b) -> Integer.compare(a[1], b[1]));
         for (int[] c : island) {
@@ -2818,7 +2805,8 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void collapseOverhangs(World w, TitanPart root, List<int[]> carved, Vector3d sumVel) {
+    private static void collapseOverhangs(
+            World w, TitanPart root, List<int[]> carved, Vector3d sumVel) {
         if (root.walker == null || carved.isEmpty()) return;
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
         int minAnchorY = Integer.MAX_VALUE;
@@ -2861,8 +2849,7 @@ public final class DestructibleTerrain {
             int activeDebris = countDebrisGrids();
             int totalGrids = countNearbyGrids(w, root.pos);
             if (!admitHeroDebris(island.size(), activeDebris, totalGrids)) {
-                if (!DebrisPhysicsManager.crumbleSmallestShard(w, MIN_HERO_ISLAND_BLOCKS)
-                        && !DebrisPhysicsManager.forceSettleOldest(w)) {
+                if (!DebrisPhysicsManager.retireBestDebris(w, true)) {
                     cascadeDrop(w, eye, island, anchorY);
                     continue;
                 }
@@ -2924,11 +2911,11 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void pruneStress(Map<Long, StressEntry> map, double tNow) {
+    private static void pruneStress(Map<Long, StressEntry> map, double tNow) {
         map.entrySet().removeIf(e -> tNow - e.getValue().updatedAt > STRESS_DECAY_SEC);
     }
 
-    static void showCracks(World w, List<int[]> cells, double seconds) {
+    private static void showCracks(World w, List<int[]> cells, double seconds) {
         Map<Long, List<int[]>> bySec = new HashMap<>();
         for (int[] c : cells) {
             long sk = TitanShape.key(c[0] >> 5, c[1] >> 5, c[2] >> 5);
@@ -2952,7 +2939,7 @@ public final class DestructibleTerrain {
         }
     }
 
-    static void sendCrackPacket(World w, int[] sec, short[] at, @Nullable float[] health) {
+    private static void sendCrackPacket(World w, int[] sec, short[] at, @Nullable float[] health) {
         BlockDamageCmd[] cmds = new BlockDamageCmd[at.length];
         for (int i = 0; i < at.length; i++)
             cmds[i] = new BlockDamageCmd(at[i], health == null ? 1.0f : health[i], 0.0f);

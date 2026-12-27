@@ -312,6 +312,8 @@ public class TitanCommand extends AbstractCommandCollection {
                         ArgTypes.STRING);
         private final FlagArg voidFlag =
                 withFlagArg("void", "spawn a Void-corrupted always-hostile variant");
+        private final FlagArg forceFlag =
+                withFlagArg("force", "bypass 32-ChunkGrid budget guard (testing only)");
 
         SpawnCmd() {
             super("spawn", "any Titan, ahead of you, facing you");
@@ -352,7 +354,8 @@ public class TitanCommand extends AbstractCommandCollection {
                     seed.provided(ctx) ? seed.get(ctx) : null,
                     scale.provided(ctx) ? scale.get(ctx) : null,
                     cls.provided(ctx) ? cls.get(ctx) : null,
-                    false);
+                    false,
+                    Boolean.TRUE.equals(forceFlag.get(ctx)));
         }
     }
 
@@ -367,6 +370,21 @@ public class TitanCommand extends AbstractCommandCollection {
             @javax.annotation.Nullable Float scale,
             @javax.annotation.Nullable String cls,
             boolean asleep) {
+        grow(ctx, store, ref, world, kind, k, seed, scale, cls, asleep, false);
+    }
+
+    private static void grow(
+            CommandContext ctx,
+            Store<EntityStore> store,
+            Ref<EntityStore> ref,
+            World world,
+            TitanSpecies kind,
+            String k,
+            @javax.annotation.Nullable Integer seed,
+            @javax.annotation.Nullable Float scale,
+            @javax.annotation.Nullable String cls,
+            boolean asleep,
+            boolean force) {
         int sd = seed != null ? seed : 1 + TitanEngine.rng.nextInt(999999);
         String cl = cls != null ? cls.toLowerCase(java.util.Locale.ROOT) : null;
         if (cl != null && !TitanHealthConfig.sizes.containsKey(cl)) {
@@ -400,10 +418,53 @@ public class TitanCommand extends AbstractCommandCollection {
                                     + sc
                                     + " class="
                                     + (cl == null ? "by height" : cl));
-                    if (asleep)
+                    if (asleep) {
                         SleepingTitanManager.bury(
                                 world, store, ref, kind, k, sd, sc, cl, reply(ctx));
-                    else TitanSpawner.spawn(world, store, ref, kind, k, sd, sc, cl, reply(ctx));
+                    } else {
+                        int needed = kind.estimatedGridCount();
+                        var tc =
+                                store.getComponent(
+                                        ref,
+                                        com.hypixel.hytale.server.core.modules.entity.component
+                                                .TransformComponent.getComponentType());
+                        org.joml.Vector3d at =
+                                tc != null
+                                        ? new org.joml.Vector3d(tc.getPosition())
+                                        : new org.joml.Vector3d();
+                        if (!force) {
+                            ChunkGridBudget.Reservation res =
+                                    ChunkGridBudget.tryReserveTitan(
+                                            world, at, 32.0 * sc, needed, kind.id());
+                            if (res == null) {
+                                reply(ctx)
+                                        .accept(
+                                                "cannot spawn "
+                                                        + kind.id()
+                                                        + " ("
+                                                        + needed
+                                                        + " grids): "
+                                                        + ChunkGridBudget.format(world)
+                                                        + " (use --force to override)");
+                                return;
+                            }
+                            TitanSpawner.spawn(
+                                    world,
+                                    store,
+                                    ref,
+                                    kind,
+                                    k,
+                                    sd,
+                                    sc,
+                                    cl,
+                                    m -> {
+                                        ChunkGridBudget.releaseReservation(res);
+                                        reply(ctx).accept(m);
+                                    });
+                        } else {
+                            TitanSpawner.spawn(world, store, ref, kind, k, sd, sc, cl, reply(ctx));
+                        }
+                    }
                 });
     }
 

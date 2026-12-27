@@ -745,6 +745,7 @@ public final class JoltPhysicsWorld {
         syncKinematics(kinematicParts, stepped, steppedShards);
 
         applyBuoyancy(stepped);
+        applyShardBuoyancy(steppedShards);
 
         for (DynEntry e : stepped) {
             e.touching = false;
@@ -892,6 +893,42 @@ public final class JoltPhysicsWorld {
             wetOverlap += hi - Math.max(lo, by + 1.0);
         }
         return KinematicRig.clamp(wetOverlap, 0.0, 1.0);
+    }
+
+    private void applyShardBuoyancy(List<BlockEntityPool.Shard> shards) {
+        if (shards.isEmpty()) return;
+        Vec3 curV = new Vec3(), curW = new Vec3();
+        for (BlockEntityPool.Shard s : shards) {
+            if (s.dead || s.joltId < 0 || s.w == null || s.density >= 1.0f) continue;
+            RubbleBodySimulator.Solid liq =
+                    (x, y, z) -> {
+                        var sec = s.w.getChunkStore().getChunkSectionReferenceAtBlock(x, y, z);
+                        if (sec == null || !sec.isValid()) return false;
+                        var fs =
+                                sec.getStore()
+                                        .getComponent(
+                                                sec,
+                                                com.hypixel.hytale.server.core.universe.world.chunk
+                                                        .section.FluidSection.getComponentType());
+                        return fs != null && fs.getFluidId(x, y, z) != 0;
+                    };
+            double sub = sampleVoxelSubmergence(liq, s.pos.x, s.pos.y, s.pos.z);
+            if (sub <= 1e-4) continue;
+            bi.getLinearVelocity(s.joltId, curV);
+            bi.getAngularVelocity(s.joltId, curW);
+            double buoyAccel = 22.0 * sub * (1.05 / Math.max(0.45, s.density));
+            float nvx = (float) (curV.getX() * (1.0 - 0.14 * sub));
+            float nvy =
+                    (float)
+                            ((curV.getY() + buoyAccel * RubbleBodySimulator.DT)
+                                    * (1.0 - 0.22 * sub));
+            float nvz = (float) (curV.getZ() * (1.0 - 0.14 * sub));
+            bi.setLinearVelocity(s.joltId, new Vec3(nvx, Math.min(4.5f, nvy), nvz));
+            float angDrag = (float) (1.0 - 0.25 * sub);
+            bi.setAngularVelocity(
+                    s.joltId,
+                    new Vec3(curW.getX() * angDrag, curW.getY() * angDrag, curW.getZ() * angDrag));
+        }
     }
 
     private void applyBuoyancy(List<DynEntry> stepped) {

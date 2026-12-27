@@ -215,10 +215,18 @@ public class SerpentBody extends TitanBody {
         tongue = bone.apply("tongue");
         Bone[][] lg = null;
         if (shape instanceof CentipedeShape) {
-            lg = new Bone[CentipedeShape.SEGS][2];
-            for (int i = 0; i < CentipedeShape.SEGS; i++) {
-                lg[i][0] = bone.apply("leg_l" + i);
-                lg[i][1] = bone.apply("leg_r" + i);
+            boolean hasLegs = false;
+            for (TitanShape.Part p : g.parts)
+                if (p.name.equals("leg_l0")) {
+                    hasLegs = true;
+                    break;
+                }
+            if (hasLegs) {
+                lg = new Bone[CentipedeShape.SEGS][2];
+                for (int i = 0; i < CentipedeShape.SEGS; i++) {
+                    lg[i][0] = bone.apply("leg_l" + i);
+                    lg[i][1] = bone.apply("leg_r" + i);
+                }
             }
         }
         legs = lg;

@@ -12,7 +12,7 @@ import java.util.Random;
 
 public final class KrakenShape extends TitanShape {
     public static final double WATER = 30;
-    public static final int ARMS = 8, ARM = 3, CLUB = 2;
+    public static final int ARMS = 6, ARM = 2, CLUB = 1;
     public final double ring, bend, hubY, turn;
     final double[] at = new double[ARMS];
     private final Map<String, List<double[]>> lines = new HashMap<>();
@@ -31,10 +31,11 @@ public final class KrakenShape extends TitanShape {
         turn = r.nextBoolean() ? 1 : -1;
         variety = String.format("arms bend %.1f onto the ring", bend);
         hubY = WATER - 11;
-        double a0 = lerp(r, 0, Math.PI / 4);
-        for (int i = 0; i < ARMS; i++) at[i] = a0 + i * Math.PI / 4 + lerp(r, -0.05, 0.05);
-        int p1 = r.nextInt(ARMS), p2 = (p1 + 3 + r.nextInt(3)) % ARMS;
-        eyeA = a0 + Math.PI / 8;
+        double stepA = 2 * Math.PI / ARMS;
+        double a0 = lerp(r, 0, stepA);
+        for (int i = 0; i < ARMS; i++) at[i] = a0 + i * stepA + lerp(r, -0.05, 0.05);
+        int p1 = r.nextInt(ARMS), p2 = (p1 + 2 + r.nextInt(2)) % ARMS;
+        eyeA = a0 + stepA / 2;
         eyeR = 6.2;
         eyeY = hubY + 5.6;
 
@@ -57,8 +58,7 @@ public final class KrakenShape extends TitanShape {
         }
         V fr = new V(Math.sin(eyeA), 0, Math.cos(eyeA));
         V bj = fr.mul(4).add(new V(0, hubY - 5.5, 0));
-        Part beak = part("beak", hub, bj, new V(0, -1, 0), 2.4, 0.6, 2.8, 0.05, false);
-        beak.cap(
+        hub.cap(
                 p(bj.add(new V(0, -0.6, 0))),
                 p(bj.add(new V(0, -5.6, 0)).add(fr.mul(1.2))),
                 3.4,
@@ -140,20 +140,21 @@ public final class KrakenShape extends TitanShape {
             V q = c.sub(t.mul(bend * Math.cos(f))).add(d.mul(bend * Math.sin(f)));
             pts.add(pt(q, KinematicRig.lerp(WATER - 3.8, WATER - 2.2, Math.sin(f)), 4.6));
         }
+        double stepA = 2 * Math.PI / ARMS;
         double rho = Math.hypot(ring, bend),
                 th0 = a + turn * Math.atan2(bend, ring),
                 past = Math.atan2(bend, ring) + 0.1,
-                th1 = a + turn * (Math.PI / 4 + past);
+                th1 = a + turn * (stepA + past);
         double arc = Math.abs(th1 - th0) * rho, out = 8.2;
         for (double l = 0; l < arc; l += step) {
             double k = l / arc,
                     th = th0 + turn * l / rho,
                     side =
-                            Math.abs(th - (a + turn * Math.PI / 4))
-                                    * Math.signum(turn * (th - (a + turn * Math.PI / 4)));
+                            Math.abs(th - (a + turn * stepA))
+                                    * Math.signum(turn * (th - (a + turn * stepA)));
             double w =
                     KinematicRig.ease(
-                            (turn * (th - a) - (Math.PI / 4 - Math.atan2(bend, ring) - 0.3)) / 0.2);
+                            (turn * (th - a) - (stepA - Math.atan2(bend, ring) - 0.3)) / 0.2);
             double rr = rho + out * w;
             V q = new V(Math.sin(th) * rr, 0, Math.cos(th) * rr);
             double dune = 0.9 * noise.fbm(q.x() * 0.12 + i * 7, 3.3, q.z() * 0.12, 2),
@@ -459,6 +460,7 @@ public final class KrakenShape extends TitanShape {
             return sp > 0.14 ? "Rock_Sandstone_Red" : sp > -0.15 ? "Rock_Volcanic" : "Rock_Basalt";
         }
         if (q.parent == null) {
+            if (y < hubY - 5.5) return "Rock_Basalt";
             for (V e : eyes) {
                 double ex = x - e.x(), ey = y - e.y(), ez = z - e.z();
                 double h = Math.hypot(ex, ez),
