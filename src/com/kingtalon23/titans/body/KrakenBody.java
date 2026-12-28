@@ -567,7 +567,7 @@ public final class KrakenBody extends TitanBody {
     }
 
     @Override
-    public void warnsFrom(Vector3d a) {
+    void warnsFrom(Vector3d a) {
         look.set(a);
         hasLook = true;
     }

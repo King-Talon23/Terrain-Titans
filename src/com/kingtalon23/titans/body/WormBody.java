@@ -203,7 +203,7 @@ public final class WormBody extends SerpentBody {
     }
 
     @Override
-    public void nears(Vector3d a) {
+    void nears(Vector3d a) {
         lies = false;
         if (under == Under.NO) dive((Vector3d) null);
         heads(a);
@@ -215,7 +215,7 @@ public final class WormBody extends SerpentBody {
     }
 
     @Override
-    public void warnsFrom(Vector3d a) {
+    void warnsFrom(Vector3d a) {
         if (under == Under.NO) super.warnsFrom(a);
         else hums();
     }

@@ -1606,7 +1606,7 @@ public final class FlyingBody extends TitanBody {
     }
 
     @Override
-    public void nears(Vector3d a) {
+    void nears(Vector3d a) {
         double[] e = ban == null ? null : ban.edge(pos.x, pos.z, a.x, a.z, ban.round);
         if (e == null
                 || mode == Mode.GROUND
@@ -1629,7 +1629,7 @@ public final class FlyingBody extends TitanBody {
     }
 
     @Override
-    public void warnsFrom(Vector3d a) {
+    void warnsFrom(Vector3d a) {
         if (mode == Mode.GROUND) {
             foe.set(a);
             threat = true;

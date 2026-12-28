@@ -27,9 +27,11 @@ import java.util.Set;
 import javax.annotation.Nullable;
 
 public final class CombatMoveSelector {
-    record Option(String name, double weight, Runnable start) {}
+    static final List<Ring> rings = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-    record Foe(
+    public record Option(String name, double weight, Runnable start) {}
+
+    public record Foe(
             @Nullable PlayerRef who,
             @Nullable Ref<EntityStore> ref,
             Vector3d pos,
@@ -61,9 +63,7 @@ public final class CombatMoveSelector {
         final Set<Object> hit = new HashSet<>();
     }
 
-    record QueuedOrder(String move, @Nullable Vector3d atSpot) {}
-
-    static final List<Ring> rings = new java.util.concurrent.CopyOnWriteArrayList<>();
+    public record QueuedOrder(String move, @Nullable Vector3d atSpot) {}
 
     static Vector3d heavy(String cls, Vector3d v, double square) {
         double
@@ -111,7 +111,7 @@ public final class CombatMoveSelector {
                 });
     }
 
-    static final VelocityConfig slows = new VelocityConfig();
+    private static final VelocityConfig slows = new VelocityConfig();
 
     static {
         slows.setAirResistance(0.96f);

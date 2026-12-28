@@ -42,12 +42,12 @@ public final class JoltPhysicsWorld {
 
     private static final Map<World, JoltPhysicsWorld> WORLDS = new WeakHashMap<>();
 
-    static boolean isAvailable() {
+    public static boolean isAvailable() {
         ensureInit();
         return AVAILABLE;
     }
 
-    static String initError() {
+    public static String initError() {
         return INIT_ERROR;
     }
 
@@ -316,7 +316,7 @@ public final class JoltPhysicsWorld {
         }
     }
 
-    JoltPhysicsWorld() {
+    public JoltPhysicsWorld() {
         ensureInit();
         if (!AVAILABLE)
             throw new IllegalStateException(
@@ -879,7 +879,7 @@ public final class JoltPhysicsWorld {
         }
     }
 
-    static double sampleVoxelSubmergence(
+    public static double sampleVoxelSubmergence(
             RubbleBodySimulator.Solid liquid, double sx, double sy, double sz) {
         int bx = (int) Math.floor(sx), by = (int) Math.floor(sy), bz = (int) Math.floor(sz);
         double lo = sy - 0.5, hi = sy + 0.5, wetOverlap = 0.0;
@@ -1122,7 +1122,7 @@ public final class JoltPhysicsWorld {
                         : Math.max(0, r.calm - 2 * RubbleBodySimulator.DT);
     }
 
-    void stepStandalone(
+    public void stepStandalone(
             RubbleBodySimulator r,
             RubbleBodySimulator.Solid terrainSolid,
             List<RubbleBodySimulator.Kinematic> testKinematics) {
@@ -1742,7 +1742,7 @@ public final class JoltPhysicsWorld {
         dirtyPatches.clear();
     }
 
-    void close() {
+    public void close() {
         for (DynEntry e : dynByBody.values()) {
             bi.removeBody(e.joltId);
             bi.destroyBody(e.joltId);

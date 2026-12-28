@@ -1,6 +1,5 @@
 package com.kingtalon23.titans.world;
 
-import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.body.TitanBody;
 
 import org.joml.Vector3d;
@@ -115,75 +114,28 @@ public final class BaseBoundaryGuard {
             return false;
         }
         Vector3d c = k.centre();
-        boolean inside = k.ban.far(c.x, c.z) < (k.steers() ? -25 : -2) * s - 2;
+        boolean inside = k.ban.far(c.x, c.z) < (k.steers() ? -15 : -0.5);
         if (step == Step.OUT || inside && step == Step.NO && time > hold) return out(inside, dt);
         if (they != null) at.set(they);
         else if (step != Step.NO && step != Step.GOES) {
             stop();
             return false;
         }
-        if (they != null && hurt && step != Step.GOES && house() < n("awayHurt", 130) * s) {
-            goes(n("awayHurt", 130) * s - house() + 15 * s, true);
+        if (they != null && step != Step.GOES) {
+            double push =
+                    hurt
+                            ? Math.max(n("away", 90) * s, n("awayHurt", 140) * s - house() + 15 * s)
+                            : n("away", 90) * s;
+            goes(push, hurt);
             return busy();
         }
-        double[] e = k.ban.edge(c.x, c.z, at.x, at.z, k.steers() ? k.ban.round : 1);
-        double far = e == null ? 0 : Math.hypot(e[0] - c.x, e[1] - c.z);
-        switch (step) {
-            case NO -> {
-                if (they == null || shut()) return false;
+        if (step == Step.GOES) {
+            if (t > until
+                    || t > 2 && !k.going()
+                    || Math.hypot(dest.x - c.x, dest.z - c.z) < k.nearly()) {
                 k.stays();
-                if (far < n("comes", 120) * s + 20) {
-                    to(Step.COMES, n("seconds", 45));
-                    log.accept(
-                            String.format(
-                                    "they are where somebody lives, %.0f blocks off: it goes no"
-                                            + " nearer than %.0f blocks to the house",
-                                    Math.hypot(at.x - c.x, at.z - c.z), k.ban.berth));
-                } else to(Step.LOOKS, n("looks", 2.2) * q);
+                stop();
             }
-            case COMES -> {
-                k.hasLook = true;
-                k.look.set(at).add(0, 1.4, 0);
-                if (far < k.nearly() || t > until || t > 1.5 && !k.going()) {
-                    k.stays();
-                    to(Step.LOOKS, n("looks", 2.2) * q);
-                    return true;
-                }
-                if ((again -= dt) <= 0) {
-                    again = 1;
-                    k.nears(at);
-                }
-                k.sprint = far > n("slow", 35) * s + k.nearly();
-            }
-            case LOOKS, WARNS, WAITS -> {
-                k.hasLook = true;
-                k.look.set(at).add(0, 1.4, 0);
-                if (step != Step.WARNS && (again -= dt) <= 0) {
-                    again = 0.5;
-                    k.turnsTo(at);
-                }
-                if (t < until) return true;
-                if (step == Step.LOOKS) {
-                    to(Step.WARNS, 2.6 * q);
-                    k.warnsFrom(at);
-                    warns.accept(at);
-                } else if (step == Step.WARNS) {
-                    k.eases();
-                    to(
-                            Step.WAITS,
-                            KinematicRig.lerp(n("waitFrom", 3), n("waitTo", 6), rng.nextDouble())
-                                    * q);
-                } else goes(n("away", 80) * s, false);
-            }
-            case GOES -> {
-                if (t > until
-                        || t > 2 && !k.going()
-                        || Math.hypot(dest.x - c.x, dest.z - c.z) < k.nearly()) {
-                    k.stays();
-                    stop();
-                }
-            }
-            default -> {}
         }
         return busy();
     }

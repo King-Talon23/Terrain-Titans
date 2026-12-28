@@ -157,6 +157,8 @@ public final class GrappleRigController {
     private static final class ShiftLock {
         boolean applied;
         int landTicks;
+        int activeTicks;
+        com.hypixel.hytale.server.core.entity.InteractionChain chain;
     }
 
     private static final Map<UUID, Flyer> flyers = new ConcurrentHashMap<>();
@@ -1036,7 +1038,7 @@ public final class GrappleRigController {
             }
             if (f == null && !blades && !gear) {
                 ShiftLock sl = shiftLocks.get(pr.getUuid());
-                if (sl != null && sl.applied) clearShiftLock(pr, sl);
+                if (sl != null && sl.applied) clearShiftLock(es, ref, pr, sl);
                 continue;
             }
             if (f == null) {
@@ -1182,7 +1184,8 @@ public final class GrappleRigController {
             else {
                 boolean rigReady = gear && blades && !dead;
                 boolean flying = rigReady && (f.shot != null || f.soft || f.dash > 0);
-                updateShiftLock(pr, rigReady, flying);
+                boolean moving = !f.stands || Math.hypot(f.own.x, f.own.z) > 1.2;
+                updateShiftLock(es, ref, pr, rigReady, flying, moving);
             }
             if (f.shot == null
                     && f.flightClip == null
@@ -1622,55 +1625,92 @@ public final class GrappleRigController {
         else TitanEngine.log("CABLE: no sound " + name);
     }
 
-    private static void sendShiftLock(PlayerRef pr, ShiftLock sl) {
-        var s = new com.hypixel.hytale.protocol.ServerCameraSettings();
-        s.positionLerpSpeed = 0.80f;
-        s.rotationLerpSpeed = 1.0f;
-        s.distance = 3.8f;
-        s.isFirstPerson = false;
-        s.eyeOffset = true;
-        s.displayReticle = true;
-        s.allowPitchControls = true;
-        s.attachedToType = com.hypixel.hytale.protocol.AttachedToType.LocalPlayer;
-        s.positionType = com.hypixel.hytale.protocol.PositionType.AttachedToPlusOffset;
-        s.positionOffset = new com.hypixel.hytale.protocol.Position(0.75, 0.30, 0.0);
-        s.positionDistanceOffsetType =
-                com.hypixel.hytale.protocol.PositionDistanceOffsetType.DistanceOffsetRaycast;
-        s.rotationType = com.hypixel.hytale.protocol.RotationType.AttachedToPlusOffset;
-        s.movementForceRotationType =
-                com.hypixel.hytale.protocol.MovementForceRotationType.CameraRotation;
-        s.applyLookType = com.hypixel.hytale.protocol.ApplyLookType.LocalPlayerLookOrientation;
-        s.applyMovementType = com.hypixel.hytale.protocol.ApplyMovementType.CharacterController;
-        s.canMoveType = com.hypixel.hytale.protocol.CanMoveType.AttachedToLocalPlayer;
-        pr.getPacketHandler()
-                .writeNoCache(
-                        new com.hypixel.hytale.protocol.packets.camera.SetServerCamera(
-                                com.hypixel.hytale.protocol.ClientCameraView.Custom, false, s));
+    private static void sendShiftLock(
+            Store<EntityStore> es, Ref<EntityStore> ref, PlayerRef pr, ShiftLock sl) {
+        var im =
+                es.getComponent(
+                        ref,
+                        com.hypixel.hytale.server.core.modules.interaction.InteractionModule.get()
+                                .getInteractionManagerComponent());
+        var root =
+                com.hypixel.hytale.server.core.modules.interaction.interaction.config
+                        .RootInteraction.getAssetMap()
+                        .getAsset("Root_Titan_Rig_ThirdPerson_Cam");
+        if (im == null || root == null) {
+            TitanEngine.log(
+                    "SHIFT_LOCK "
+                            + pr.getUsername()
+                            + ": SKIP (im="
+                            + (im != null)
+                            + ", root="
+                            + (root != null)
+                            + ")");
+            return;
+        }
+        if (sl.chain != null) {
+            try {
+                im.cancelChains(sl.chain);
+            } catch (RuntimeException ignored) {
+            }
+            sl.chain = null;
+        }
+        var type = com.hypixel.hytale.protocol.InteractionType.EntityStatEffect;
+        var ctx =
+                com.hypixel.hytale.server.core.entity.InteractionContext.forInteraction(
+                        im, ref, type, es);
+        var chain = im.initChain(type, ctx, root, false);
+        im.queueExecuteChain(chain);
+        sl.chain = chain;
         sl.applied = true;
-        TitanEngine.log("SHIFT_LOCK " + pr.getUsername() + ": ON");
+        sl.activeTicks = 0;
+        TitanEngine.log("SHIFT_LOCK_3P " + pr.getUsername() + ": ON");
     }
 
-    private static void clearShiftLock(PlayerRef pr, ShiftLock sl) {
-        pr.getPacketHandler()
-                .writeNoCache(
-                        new com.hypixel.hytale.protocol.packets.camera.SetServerCamera(
-                                com.hypixel.hytale.protocol.ClientCameraView.Custom, false, null));
+    private static void clearShiftLock(
+            Store<EntityStore> es, Ref<EntityStore> ref, PlayerRef pr, ShiftLock sl) {
+        if (sl.chain != null) {
+            var im =
+                    es.getComponent(
+                            ref,
+                            com.hypixel.hytale.server.core.modules.interaction.InteractionModule
+                                    .get()
+                                    .getInteractionManagerComponent());
+            if (im != null) {
+                try {
+                    im.cancelChains(sl.chain);
+                } catch (RuntimeException ignored) {
+                }
+            }
+            sl.chain = null;
+        }
         sl.applied = false;
-        TitanEngine.log("SHIFT_LOCK " + pr.getUsername() + ": OFF");
+        sl.activeTicks = 0;
+        TitanEngine.log("SHIFT_LOCK_3P " + pr.getUsername() + ": OFF");
     }
 
-    private static void updateShiftLock(PlayerRef pr, boolean rigReady, boolean flying) {
+    private static void updateShiftLock(
+            Store<EntityStore> es,
+            Ref<EntityStore> ref,
+            PlayerRef pr,
+            boolean rigReady,
+            boolean flying,
+            boolean moving) {
         ShiftLock sl = shiftLocks.computeIfAbsent(pr.getUuid(), k -> new ShiftLock());
         if (!rigReady) {
             sl.landTicks = 0;
-            if (sl.applied) clearShiftLock(pr, sl);
+            if (sl.applied) clearShiftLock(es, ref, pr, sl);
             return;
         }
         if (flying) {
             sl.landTicks = 0;
-            if (!sl.applied) sendShiftLock(pr, sl);
-        } else if (sl.applied && ++sl.landTicks >= 15) {
-            clearShiftLock(pr, sl);
+            if (!sl.applied || ++sl.activeTicks >= 3300) sendShiftLock(es, ref, pr, sl);
+        } else if (sl.applied) {
+            if (moving) {
+                sl.landTicks = 0;
+                if (++sl.activeTicks >= 3300) sendShiftLock(es, ref, pr, sl);
+            } else if (++sl.landTicks >= 12) {
+                clearShiftLock(es, ref, pr, sl);
+            }
         }
     }
 

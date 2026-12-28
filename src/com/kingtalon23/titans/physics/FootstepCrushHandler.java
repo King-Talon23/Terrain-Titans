@@ -668,7 +668,7 @@ public final class FootstepCrushHandler {
         return id > 0 && BreakMaterial.of(id) == BreakMaterial.ICE;
     }
 
-    static boolean iceYields(double load, int thickness) {
+    public static boolean iceYields(double load, int thickness) {
         return load > thickness * thickness;
     }
 

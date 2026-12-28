@@ -139,7 +139,8 @@ public abstract class TitanBody {
         boolean at(double x, double z, double r, double low);
     }
 
-    public Runnable onFell = () -> {}, onBumped = () -> {};
+    public Runnable onFell = () -> {};
+    public Runnable onBumped = () -> {};
     public BiConsumer<Double, Vector3d> onGroundImpact = (drop, at) -> {};
 
     public boolean heavyCrusher() {
@@ -314,7 +315,7 @@ public abstract class TitanBody {
         return hasGoal;
     }
 
-    public void nears(Vector3d a) {
+    void nears(Vector3d a) {
         go(a.x, usual(a.y), a.z, 0, 0);
     }
 
@@ -328,7 +329,7 @@ public abstract class TitanBody {
         go(a.x, a.y, a.z, Math.hypot(a.x - centre().x, a.z - centre().z) + 8 * scale, 0);
     }
 
-    public void warnsFrom(Vector3d a) {}
+    void warnsFrom(Vector3d a) {}
 
     public void eases() {}
 

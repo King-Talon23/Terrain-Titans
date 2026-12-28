@@ -110,7 +110,7 @@ public final class BlockEntityPool {
         return out;
     }
 
-    static Shard spawn(
+    public static Shard spawn(
             World w,
             Store<EntityStore> es,
             String blockTypeKey,

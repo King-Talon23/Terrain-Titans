@@ -2,7 +2,7 @@ package com.kingtalon23.titans.physics;
 
 import com.kingtalon23.titans.core.TitanEngine;
 
-enum BreakMaterial {
+public enum BreakMaterial {
     FOLIAGE(2),
     GLASS(5),
     SNOW(6),
@@ -30,7 +30,7 @@ enum BreakMaterial {
         return 0.5 * speed * speed;
     }
 
-    double relativeDensity() {
+    public double relativeDensity() {
         return switch (this) {
             case FOLIAGE -> 0.12;
             case SNOW -> 0.45;
@@ -46,11 +46,11 @@ enum BreakMaterial {
         };
     }
 
-    boolean fails(double approach) {
+    public boolean fails(double approach) {
         return approach >= speed;
     }
 
-    static boolean bends(double load, double reach, int section) {
+    public static boolean bends(double load, double reach, int section) {
         return load * Math.max(1, reach) > 9 * Math.pow(section, 1.5);
     }
 
@@ -61,7 +61,7 @@ enum BreakMaterial {
         return cache.computeIfAbsent(id, i -> classify(TitanEngine.blockName(i)));
     }
 
-    static BreakMaterial classify(String id) {
+    public static BreakMaterial classify(String id) {
         String n = id.toLowerCase(java.util.Locale.ROOT);
         if (n.contains("leaves") || n.startsWith("plant_")) return FOLIAGE;
         if (n.contains("glass")) return GLASS;

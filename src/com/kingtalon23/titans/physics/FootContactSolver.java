@@ -103,7 +103,7 @@ public final class FootContactSolver {
         }
     }
 
-    void orient(Quaterniond rot) {
+    public void orient(Quaterniond rot) {
         axis[0].set(1, 0, 0);
         axis[1].set(0, 1, 0);
         axis[2].set(0, 0, 1);
@@ -117,7 +117,7 @@ public final class FootContactSolver {
         }
     }
 
-    double clearance(double x, double y, double z) {
+    public double clearance(double x, double y, double z) {
         double up = Double.POSITIVE_INFINITY;
         for (int i = 0; i < 15; i++) {
             Vector3d a = axis[i];

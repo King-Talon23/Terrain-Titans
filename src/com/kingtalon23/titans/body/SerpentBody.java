@@ -1149,7 +1149,7 @@ public class SerpentBody extends TitanBody {
     }
 
     @Override
-    public void warnsFrom(Vector3d a) {
+    void warnsFrom(Vector3d a) {
         if (under != Under.NO) return;
         turnsTo(a);
         rears = 1;

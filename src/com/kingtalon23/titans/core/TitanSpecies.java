@@ -339,7 +339,7 @@ public record TitanSpecies(
                             QuadRise::new,
                             QuadRise::digs,
                             LynxBody::load));
-    static final TitanSpecies MOTH =
+    public static final TitanSpecies MOTH =
             add(
                     new TitanSpecies(
                             "moth",
@@ -529,7 +529,7 @@ public record TitanSpecies(
                             CrawlerRise::new,
                             CrawlerRise::digs,
                             ScuttlerBody::load));
-    static final TitanSpecies AMBERTICK =
+    public static final TitanSpecies AMBERTICK =
             add(
                     new TitanSpecies(
                             "ambertick",

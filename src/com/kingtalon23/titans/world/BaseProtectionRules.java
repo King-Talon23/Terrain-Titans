@@ -70,8 +70,8 @@ public final class BaseProtectionRules {
                         : MoveLibrary.num(o.getAsJsonObject(k.id()), key, d));
     }
 
-    static double berth(TitanSpecies k, double scale) {
-        return of(k, "berth", 75, scale) + n("margin", 4);
+    public static double berth(TitanSpecies k, double scale) {
+        return Math.max(150.0, of(k, "berth", 150, scale) + n("margin", 4));
     }
 
     static class Eight {
@@ -196,22 +196,50 @@ public final class BaseProtectionRules {
 
     private final Map<Long, Tile[]> tiles = new HashMap<>();
     private final Map<Long, Double> ages = new HashMap<>();
-    volatile double clock;
+    private final Map<Long, Double> claimedBeds = new ConcurrentHashMap<>();
+    private volatile boolean bedsDirty, bedsChanged;
+    public volatile double clock;
     final BlockMarkSet placed, old;
     private volatile List<Base> all = List.of();
     private volatile List<Base> stand = List.of();
     private volatile int version;
     private double next = 1e18;
     private boolean ever;
-    volatile double stands = 2880;
+    public volatile double stands = 2880;
 
-    BaseProtectionRules(BlockMarkSet placed, BlockMarkSet old) {
+    public BaseProtectionRules(BlockMarkSet placed, BlockMarkSet old) {
         this.placed = placed;
         this.old = old;
     }
 
+    public void claimBed(int x, int y, int z) {
+        if (claimedBeds.putIfAbsent(TitanShape.key(x, y, z), clock) == null) {
+            bedsDirty = true;
+            bedsChanged = true;
+        }
+    }
+
+    public void unclaimBed(int x, int y, int z) {
+        if (claimedBeds.remove(TitanShape.key(x, y, z)) != null) {
+            bedsDirty = true;
+            bedsChanged = true;
+        }
+    }
+
+    boolean hasClaimedBeds() {
+        return !claimedBeds.isEmpty();
+    }
+
+    boolean bedsDirty() {
+        return bedsDirty;
+    }
+
+    boolean hasClaimedBedAt(int x, int y, int z) {
+        return claimedBeds.containsKey(TitanShape.key(x, y, z));
+    }
+
     boolean due() {
-        return !ever || !placed.news.isEmpty() || !old.news.isEmpty() || clock >= next;
+        return !ever || bedsChanged || clock >= next;
     }
 
     boolean known() {
@@ -222,27 +250,36 @@ public final class BaseProtectionRules {
         return all;
     }
 
-    List<Base> standing() {
+    public List<Base> standing() {
         return stand;
     }
 
-    synchronized void work() {
-        Set<Long> changed = new java.util.HashSet<>();
-        for (BlockMarkSet m : new BlockMarkSet[] {placed, old}) {
-            if (!ever) changed.addAll(m.all());
-            for (Long k : new ArrayList<>(m.news)) {
-                m.news.remove(k);
-                changed.add(k);
-            }
-        }
+    public synchronized void work() {
+        bedsChanged = false;
         ever = true;
-        for (long k : changed) tiles(k);
-        all = cluster(false);
-        stand = cluster(true);
         double now = clock, n = 1e18;
-        for (Tile[] t : tiles.values())
-            for (Tile a : t)
-                if (a != null && a.since + stands > now) n = Math.min(n, a.since + stands);
+        List<Base> allBeds = new ArrayList<>(), activeBeds = new ArrayList<>();
+        for (Map.Entry<Long, Double> e : claimedBeds.entrySet()) {
+            long k = e.getKey();
+            double since = e.getValue();
+            int x = TitanShape.kx(k), y = TitanShape.ky(k), z = TitanShape.kz(k);
+            double[] h = new double[8];
+            for (int i = 0; i < 8; i++)
+                h[i] =
+                        (x + 0.5) * Eight.X[i]
+                                + (z + 0.5) * Eight.Z[i]
+                                + 0.5 * (Math.abs(Eight.X[i]) + Math.abs(Eight.Z[i]));
+            Base b = new Base(h);
+            b.blocks = 1;
+            b.low = y;
+            b.high = y;
+            b.why = "claimed bed";
+            allBeds.add(b);
+            if (now - since >= stands) activeBeds.add(b);
+            else n = Math.min(n, since + stands);
+        }
+        all = List.copyOf(allBeds);
+        stand = List.copyOf(activeBeds);
         next = n;
         version++;
     }
@@ -250,8 +287,10 @@ public final class BaseProtectionRules {
     synchronized void settle() {
         for (Map.Entry<Long, Double> e : ages.entrySet())
             e.setValue(Math.min(e.getValue(), clock - stands));
-        for (Tile[] t : tiles.values())
-            for (Tile a : t) if (a != null) a.since = Math.min(a.since, clock - stands);
+        for (Map.Entry<Long, Double> e : claimedBeds.entrySet())
+            e.setValue(Math.min(e.getValue(), clock - stands));
+        bedsDirty = true;
+        bedsChanged = true;
         next = clock;
     }
 
@@ -463,14 +502,20 @@ public final class BaseProtectionRules {
         try (DataOutputStream o =
                 new DataOutputStream(
                         new BufferedOutputStream(new GZIPOutputStream(Files.newOutputStream(t))))) {
-            o.writeInt(1);
+            o.writeInt(2);
             o.writeDouble(clock);
             o.writeInt(ages.size());
             for (Map.Entry<Long, Double> e : ages.entrySet()) {
                 o.writeLong(e.getKey());
                 o.writeDouble(e.getValue());
             }
+            o.writeInt(claimedBeds.size());
+            for (Map.Entry<Long, Double> e : claimedBeds.entrySet()) {
+                o.writeLong(e.getKey());
+                o.writeDouble(e.getValue());
+            }
         }
+        bedsDirty = false;
         Files.move(t, f, StandardCopyOption.REPLACE_EXISTING);
     }
 
@@ -481,9 +526,14 @@ public final class BaseProtectionRules {
         try (DataInputStream i =
                 new DataInputStream(
                         new BufferedInputStream(new GZIPInputStream(Files.newInputStream(f))))) {
-            if (i.readInt() != 1) throw new IOException("not one of these files");
+            int ver = i.readInt();
+            if (ver != 1 && ver != 2) throw new IOException("not one of these files");
             clock = i.readDouble();
             for (int n = i.readInt(); n > 0; n--) ages.put(i.readLong(), i.readDouble());
+            if (ver >= 2) {
+                for (int n = i.readInt(); n > 0; n--) claimedBeds.put(i.readLong(), i.readDouble());
+                bedsChanged = true;
+            }
             return null;
         } catch (Exception e) {
             clock = Math.max(clock, 1e6);
@@ -493,7 +543,7 @@ public final class BaseProtectionRules {
 
     private final Map<Integer, Ban> bans = new ConcurrentHashMap<>();
 
-    Ban ban(double berth, double round) {
+    public Ban ban(double berth, double round) {
         int k = (int) Math.round(berth * 2) << 12 | (int) Math.round(round * 2);
         Ban b = bans.get(k);
         int v = version;

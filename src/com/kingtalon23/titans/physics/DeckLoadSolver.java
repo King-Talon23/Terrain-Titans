@@ -12,9 +12,9 @@ import org.joml.Vector3d;
 import java.util.*;
 
 public final class DeckLoadSolver {
-    record Reaction(double left, double right, double moment) {}
+    public record Reaction(double left, double right, double moment) {}
 
-    static Reaction beam(double weight, int left, int right) {
+    public static Reaction beam(double weight, int left, int right) {
         if (left < 0 && right < 0) return new Reaction(0, 0, Double.POSITIVE_INFINITY);
         if (left < 0) return new Reaction(0, weight, weight * right);
         if (right < 0) return new Reaction(weight, 0, weight * left);

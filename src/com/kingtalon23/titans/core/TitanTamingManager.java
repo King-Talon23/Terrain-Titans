@@ -14,6 +14,7 @@ import com.kingtalon23.titans.behavior.TitanMind;
 import com.kingtalon23.titans.body.KinematicRig;
 import com.kingtalon23.titans.persistence.ParkedTitanStore;
 import com.kingtalon23.titans.persistence.TitanHomeStore;
+import com.kingtalon23.titans.physics.BlockEntityPool;
 import com.kingtalon23.titans.physics.BlockReleaseQueue;
 import com.kingtalon23.titans.physics.DebrisPhysicsManager;
 import com.kingtalon23.titans.shape.TitanShape;
@@ -531,6 +532,114 @@ public final class TitanTamingManager {
         return false;
     }
 
+    private static void detachShardCells(
+            World w, Store<EntityStore> es, TitanPart part, Set<Long> dropKeys) {
+        if (part == null || part.grid == null || part.blocks == null || dropKeys.isEmpty()) return;
+        List<TitanPart.Cell> detached = new ArrayList<>(dropKeys.size());
+        for (TitanPart.Cell c : part.blocks) {
+            if (dropKeys.contains(TitanShape.key(c.x(), c.y(), c.z()))) detached.add(c);
+        }
+        for (long dk : dropKeys) {
+            int dx = TitanShape.kx(dk), dy = TitanShape.ky(dk), dz = TitanShape.kz(dk);
+            Ref<ChunkStore> sec = part.sectionAt(dx, dy, dz);
+            if (sec != null)
+                BlockOperations.setBlock(
+                        part.grid,
+                        sec,
+                        dx,
+                        dy,
+                        dz,
+                        0,
+                        BlockType.EMPTY,
+                        0,
+                        0,
+                        BlockReleaseQueue.SILENT);
+        }
+        part.blocks.removeIf(c -> dropKeys.contains(TitanShape.key(c.x(), c.y(), c.z())));
+        part.marked = true;
+        if (detached.size() < 2) return;
+
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        double cx = 0, cy = 0, cz = 0;
+        for (TitanPart.Cell c : detached) {
+            if (c.x() < minX) minX = c.x();
+            if (c.y() < minY) minY = c.y();
+            if (c.z() < minZ) minZ = c.z();
+            cx += c.x() + 0.5;
+            cy += c.y() + 0.5;
+            cz += c.z() + 0.5;
+        }
+        cx /= detached.size();
+        cy /= detached.size();
+        cz /= detached.size();
+        List<TitanPart.Cell> shifted = new ArrayList<>(detached.size());
+        for (TitanPart.Cell c : detached) {
+            shifted.add(
+                    new TitanPart.Cell(
+                            c.x() - minX, c.y() - minY, c.z() - minZ, c.id(), c.rot(), c.filler()));
+        }
+        Vector3d pivot = new Vector3d(cx - minX, cy - minY, cz - minZ);
+        Vector3d worldCenter =
+                part.rot
+                        .transform(
+                                new Vector3d(
+                                        cx - part.pivot.x, cy - part.pivot.y, cz - part.pivot.z))
+                        .add(part.pos);
+        boolean useTier1 =
+                detached.size() >= Math.max(4, ChunkGridBudget.minHeroBlocks(w, worldCenter))
+                        && ChunkGridBudget.canSpawnDebrisGrid(
+                                w, worldCenter, TitanPart.PartRole.DEBRIS_STANDARD);
+        if (!useTier1) {
+            int spawned = 0;
+            for (TitanPart.Cell c : detached) {
+                if (spawned >= 16) break;
+                String bKey = TitanEngine.blockName(c.id());
+                if (bKey == null || bKey.isEmpty()) continue;
+                Vector3d l = new Vector3d(c.x() + 0.5, c.y() + 0.5, c.z() + 0.5).sub(part.pivot);
+                Vector3d wp = part.rot.transform(new Vector3d(l)).add(part.pos);
+                Vector3d vel =
+                        new Vector3d(
+                                (TitanEngine.rng.nextDouble() - 0.5) * 3.0,
+                                1.5 + TitanEngine.rng.nextDouble() * 1.5,
+                                (TitanEngine.rng.nextDouble() - 0.5) * 3.0);
+                Vector3d spin =
+                        new Vector3d(
+                                (TitanEngine.rng.nextDouble() - 0.5) * 6.0,
+                                (TitanEngine.rng.nextDouble() - 0.5) * 6.0,
+                                (TitanEngine.rng.nextDouble() - 0.5) * 6.0);
+                BlockEntityPool.spawn(
+                        w,
+                        es,
+                        bKey,
+                        c.id(),
+                        wp,
+                        new org.joml.Quaterniond(part.rot),
+                        vel,
+                        spin,
+                        0.92f,
+                        false);
+                spawned++;
+            }
+            return;
+        }
+        TitanEngine.createPart(
+                w,
+                es,
+                "voidshard" + SleepingTitanManager.clock + "_" + TitanEngine.rng.nextInt(999),
+                shifted,
+                null,
+                null,
+                pivot,
+                List.of(),
+                "elite",
+                worldCenter,
+                new org.joml.Quaterniond(part.rot),
+                null,
+                null,
+                s -> {},
+                dropped -> DebrisPhysicsManager.felled(w, dropped, null));
+    }
+
     public static void onVoidBlockBroken(
             World w,
             TitanPart root,
@@ -563,29 +672,7 @@ public final class TitanTamingManager {
                     Set<Long> dropKeys = new HashSet<>();
                     for (long k : sh.intact) if (!connected.contains(k)) dropKeys.add(k);
                     sh.intact.retainAll(connected);
-                    if (part.grid != null && part.blocks != null) {
-                        for (long dk : dropKeys) {
-                            int dx = TitanShape.kx(dk),
-                                    dy = TitanShape.ky(dk),
-                                    dz = TitanShape.kz(dk);
-                            Ref<ChunkStore> sec = part.sectionAt(dx, dy, dz);
-                            if (sec != null)
-                                BlockOperations.setBlock(
-                                        part.grid,
-                                        sec,
-                                        dx,
-                                        dy,
-                                        dz,
-                                        0,
-                                        BlockType.EMPTY,
-                                        0,
-                                        0,
-                                        BlockReleaseQueue.SILENT);
-                        }
-                        part.blocks.removeIf(
-                                c -> dropKeys.contains(TitanShape.key(c.x(), c.y(), c.z())));
-                        part.marked = true;
-                    }
+                    detachShardCells(w, w.getEntityStore().getStore(), part, dropKeys);
                 }
                 if (sh.intact.size() <= sh.cells.size() / 2) {
                     severShard(w, root, sh, who);
@@ -622,63 +709,10 @@ public final class TitanTamingManager {
         TitanPart p = sh.part;
         Store<EntityStore> es = w.getEntityStore().getStore();
 
-        if (p != null && p.grid != null && p.blocks != null) {
-            Set<Long> dropKeys = new java.util.HashSet<>(sh.cells.size() * 2);
-            for (Vector3i c : sh.cells) {
-                dropKeys.add(TitanShape.key(c.x, c.y, c.z));
-                Ref<ChunkStore> sec = p.sectionAt(c.x, c.y, c.z);
-                if (sec != null)
-                    BlockOperations.setBlock(
-                            p.grid,
-                            sec,
-                            c.x,
-                            c.y,
-                            c.z,
-                            0,
-                            BlockType.EMPTY,
-                            0,
-                            0,
-                            BlockReleaseQueue.SILENT);
-            }
-            p.blocks.removeIf(c -> dropKeys.contains(TitanShape.key(c.x(), c.y(), c.z())));
-            p.marked = true;
-        }
-
-        int voidId = BlockType.getAssetMap().getIndex("Rock_Crystal_Void_Block");
-        int purpleId = BlockType.getAssetMap().getIndex("Rock_Crystal_Purple_Block");
-        if (voidId > 0) {
-            List<TitanPart.Cell> chunk = new ArrayList<>();
-            for (int x = 0; x < 2; x++)
-                for (int y = 0; y < 3; y++)
-                    for (int z = 0; z < 2; z++)
-                        chunk.add(
-                                new TitanPart.Cell(
-                                        x,
-                                        y,
-                                        z,
-                                        (x + y + z) % 2 == 0
-                                                ? voidId
-                                                : (purpleId > 0 ? purpleId : voidId)));
-            TitanEngine.createPart(
-                    w,
-                    es,
-                    "voidshard" + SleepingTitanManager.clock + "_" + TitanEngine.rng.nextInt(999),
-                    chunk,
-                    null,
-                    null,
-                    new Vector3d(1, 1.5, 1),
-                    List.of(),
-                    "elite",
-                    new Vector3d(wc),
-                    new org.joml.Quaterniond()
-                            .rotateXYZ(
-                                    TitanEngine.rng.nextDouble(),
-                                    TitanEngine.rng.nextDouble(),
-                                    TitanEngine.rng.nextDouble()),
-                    null,
-                    null,
-                    s -> {},
-                    dropped -> DebrisPhysicsManager.felled(w, dropped, null));
+        if (p != null && !sh.intact.isEmpty()) {
+            Set<Long> rem = new HashSet<>(sh.intact);
+            sh.intact.clear();
+            detachShardCells(w, es, p, rem);
         }
 
         SleepingTitanManager.hear(es, "snap", wc, 1.0);

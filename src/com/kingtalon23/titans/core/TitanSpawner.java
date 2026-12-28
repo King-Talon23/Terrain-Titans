@@ -44,7 +44,7 @@ import java.util.function.Consumer;
 import java.util.function.IntBinaryOperator;
 
 public final class TitanSpawner {
-    static final int GRID = TitanEngine.MAX_CHUNKS * 32;
+    public static final int GRID = TitanEngine.MAX_CHUNKS * 32;
     public static final double MIN_SCALE = 0.6, MAX_SCALE = 3.0;
     static final int DISTANCE = 30;
     public static int count;
@@ -506,17 +506,40 @@ public final class TitanSpawner {
         if (hosts.isEmpty()) return;
 
         Random r = new Random(g.seed * 0x9E3779B97F4A7C15L ^ 0x517CC1B727220A95L);
-        int spikeLen = Math.max(8, Math.min(16, (int) Math.round(11.5 * g.scale)));
-        double minSep = Math.max(5.0, 6.8 * g.scale);
+        int spikeLen = Math.max(5, Math.min(8, (int) Math.round(6.8 * g.scale)));
+        double minSep = Math.max(5.5, 7.2 * g.scale);
         int placed = 0;
 
         List<Built> plan = new ArrayList<>(target);
+        List<double[]> preferredDirs = new ArrayList<>(target);
         Built root = hosts.get(0);
-        int rootShare = Math.max(2, (target + 1) / 2);
-        for (int i = 0; i < rootShare && plan.size() < target; i++) plan.add(root);
+        double[][] rootSlots = {
+            {-0.82, 0.56, 0.15},
+            {0.82, 0.56, 0.15},
+            {0.0, 0.32, 0.88},
+            {0.0, 0.65, -0.72},
+            {-0.72, 0.28, 0.55},
+            {0.72, 0.28, 0.55},
+            {-0.65, 0.25, -0.68},
+            {0.65, 0.25, -0.68}
+        };
+        int rootShare = Math.min(rootSlots.length, Math.max(3, (target + 1) / 2));
+        for (int i = 0; i < rootShare && plan.size() < target; i++) {
+            plan.add(root);
+            preferredDirs.add(rootSlots[i]);
+        }
         int hi = hosts.size() > 1 ? 1 : 0;
         while (plan.size() < target) {
-            plan.add(hosts.get(hi));
+            Built h = hosts.get(hi);
+            plan.add(h);
+            String hn = h.src.name.toLowerCase(java.util.Locale.ROOT);
+            double sideSign =
+                    hn.contains("left") || hn.contains("_l")
+                            ? -1.0
+                            : (hn.contains("right") || hn.contains("_r")
+                                    ? 1.0
+                                    : (plan.size() % 2 == 0 ? 1.0 : -1.0));
+            preferredDirs.add(new double[] {sideSign * 0.85, 0.38, 0.28});
             if (hosts.size() > 1) {
                 hi++;
                 if (hi >= hosts.size()) hi = 1;
@@ -524,7 +547,9 @@ public final class TitanSpawner {
         }
 
         Map<Built, List<int[]>> anchors = new HashMap<>();
-        for (Built b : plan) {
+        for (int slotIdx = 0; slotIdx < plan.size(); slotIdx++) {
+            Built b = plan.get(slotIdx);
+            double[] pref = preferredDirs.get(slotIdx);
             if (b.cells.isEmpty()) continue;
             double cx = 0, cy = 0, cz = 0;
             for (long k : b.cells.keySet()) {
@@ -537,7 +562,7 @@ public final class TitanSpawner {
             cz /= b.cells.size();
 
             int[] bounds = TitanShape.bounds(b.src);
-            int yFloor = bounds[1] + (int) Math.ceil((bounds[4] - bounds[1]) * 0.25);
+            int yFloor = bounds[1] + (int) Math.ceil((bounds[4] - bounds[1]) * 0.30);
             List<int[]> surface = new ArrayList<>();
             for (long k : b.cells.keySet()) {
                 int x = TitanShape.kx(k), y = TitanShape.ky(k), z = TitanShape.kz(k);
@@ -555,19 +580,25 @@ public final class TitanSpawner {
 
             List<int[]> prev = anchors.computeIfAbsent(b, k -> new ArrayList<>());
             int[] chosen = null;
-            for (int tries = 0; tries < 40; tries++) {
-                int[] cand = surface.get(r.nextInt(surface.size()));
-                boolean ok = true;
+            double bestScore = -1e9;
+            for (int[] cand : surface) {
+                boolean tooClose = false;
                 for (int[] p : prev) {
                     if (Math.hypot(Math.hypot(cand[0] - p[0], cand[1] - p[1]), cand[2] - p[2])
                             < minSep) {
-                        ok = false;
+                        tooClose = true;
                         break;
                     }
                 }
-                if (ok) {
+                if (tooClose) continue;
+                double dx = cand[0] - cx, dy = cand[1] - cy, dz = cand[2] - cz;
+                double dlen = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (dlen < 1e-3) continue;
+                double align = (dx * pref[0] + dy * pref[1] + dz * pref[2]) / dlen;
+                double score = align * 10.0 + dlen * 0.15;
+                if (score > bestScore) {
+                    bestScore = score;
                     chosen = cand;
-                    break;
                 }
             }
             if (chosen == null) chosen = surface.get(r.nextInt(surface.size()));
@@ -576,22 +607,24 @@ public final class TitanSpawner {
             double nx = chosen[0] - cx, ny = chosen[1] - cy, nz = chosen[2] - cz;
             double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
             if (len < 1e-3) {
-                nx = 0;
-                ny = 1;
-                nz = 0;
+                nx = pref[0];
+                ny = pref[1];
+                nz = pref[2];
             } else {
                 nx /= len;
                 ny /= len;
                 nz /= len;
             }
-            ny = Math.max(0.22, ny + 0.18);
+            nx = nx * 0.55 + pref[0] * 0.45;
+            ny = Math.max(0.28, ny * 0.55 + pref[1] * 0.45);
+            nz = nz * 0.55 + pref[2] * 0.45;
             double nlen = Math.sqrt(nx * nx + ny * ny + nz * nz);
             nx /= nlen;
             ny /= nlen;
             nz /= nlen;
 
             if (basaltId > 0) {
-                int craterR = Math.max(2, (int) Math.round(3.0 * g.scale));
+                int craterR = Math.max(3, (int) Math.round(3.8 * g.scale));
                 for (int dx = -craterR; dx <= craterR; dx++)
                     for (int dy = -craterR; dy <= craterR; dy++)
                         for (int dz = -craterR; dz <= craterR; dz++) {
@@ -604,11 +637,11 @@ public final class TitanSpawner {
                             if (nm != null
                                     && (nm.startsWith("Titan_Core")
                                             || nm.equals(UndergroundChamber.CAGE_BLOCK))) continue;
-                            if (d2 <= (craterR - 0.7) * (craterR - 0.7) || r.nextDouble() < 0.55) {
+                            if (d2 <= (craterR - 0.8) * (craterR - 0.8) || r.nextDouble() < 0.65) {
                                 b.cells.put(
                                         bk,
                                         new int[] {
-                                            (r.nextDouble() < 0.7 || cobbleId <= 0)
+                                            (r.nextDouble() < 0.65 || cobbleId <= 0)
                                                     ? basaltId
                                                     : cobbleId,
                                             0,
@@ -616,50 +649,132 @@ public final class TitanSpawner {
                                         });
                             }
                         }
+                int tendrils = 5;
+                int tLen = Math.max(7, (int) Math.round(10.0 * g.scale));
+                for (int ti = 0; ti < tendrils; ti++) {
+                    double ang = (Math.PI * 2.0 * ti / tendrils) + r.nextDouble() * 0.5;
+                    double tx0 = Math.cos(ang),
+                            ty0 = (r.nextDouble() - 0.45) * 0.85,
+                            tz0 = Math.sin(ang);
+                    double dot = tx0 * nx + ty0 * ny + tz0 * nz;
+                    tx0 -= dot * nx;
+                    ty0 -= dot * ny;
+                    tz0 -= dot * nz;
+                    double tl = Math.sqrt(tx0 * tx0 + ty0 * ty0 + tz0 * tz0);
+                    if (tl < 1e-3) continue;
+                    tx0 /= tl;
+                    ty0 /= tl;
+                    tz0 /= tl;
+                    for (int s = 1; s <= tLen; s++) {
+                        int nwx =
+                                (int)
+                                        Math.round(
+                                                chosen[0] + tx0 * s + (r.nextDouble() - 0.5) * 0.6);
+                        int nwy =
+                                (int)
+                                        Math.round(
+                                                chosen[1] + ty0 * s + (r.nextDouble() - 0.5) * 0.6);
+                        int nwz =
+                                (int)
+                                        Math.round(
+                                                chosen[2] + tz0 * s + (r.nextDouble() - 0.5) * 0.6);
+                        for (int snap = 0; snap <= 3; snap++) {
+                            int off = snap == 0 ? 0 : (snap % 2 == 1 ? (snap + 1) / 2 : -snap / 2);
+                            int qx = nwx + (int) Math.round(nx * off),
+                                    qy = nwy + (int) Math.round(ny * off),
+                                    qz = nwz + (int) Math.round(nz * off);
+                            long qk = TitanShape.key(qx, qy, qz);
+                            if (b.cells.containsKey(qk) && !b.src.neck.contains(qk)) {
+                                String nm = TitanEngine.blockName(b.cells.get(qk)[0]);
+                                if (nm == null
+                                        || (!nm.startsWith("Titan_Core")
+                                                && !nm.equals(UndergroundChamber.CAGE_BLOCK))) {
+                                    b.cells.put(
+                                            qk,
+                                            new int[] {
+                                                (r.nextDouble() < 0.7 || cobbleId <= 0)
+                                                        ? basaltId
+                                                        : cobbleId,
+                                                0,
+                                                0
+                                            });
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
             }
 
             List<Long> shardCells = new ArrayList<>();
             Set<Long> seen = new HashSet<>();
-            for (int step = 0; step <= spikeLen; step++) {
-                double sx = chosen[0] + nx * step,
-                        sy = chosen[1] + ny * step,
-                        sz = chosen[2] + nz * step;
-                double rad =
-                        step <= 1
-                                ? 1.65
-                                : (step <= spikeLen / 2
-                                        ? 1.15
-                                        : (step <= spikeLen - 2 ? 0.72 : 0.35));
-                int ir = (int) Math.ceil(rad);
-                for (int dx = -ir; dx <= ir; dx++)
-                    for (int dy = -ir; dy <= ir; dy++)
-                        for (int dz = -ir; dz <= ir; dz++) {
-                            if (dx * dx + dy * dy + dz * dz > rad * rad + 0.15) continue;
-                            int vx = (int) Math.round(sx) + dx,
-                                    vy = (int) Math.round(sy) + dy,
-                                    vz = (int) Math.round(sz) + dz;
-                            long vk = TitanShape.key(vx, vy, vz);
-                            if (step == 0 && b.cells.containsKey(vk)) continue;
-                            if (seen.add(vk)) {
-                                int cid =
-                                        (step >= spikeLen - 2 || (dx == 0 && dy == 0 && dz == 0))
-                                                ? voidId
-                                                : purpleId;
-                                b.cells.put(vk, new int[] {cid, 0, 0});
-                                shardCells.add(vk);
+            double ux = Math.abs(ny) < 0.9 ? -nz : 1, uy = 0, uz = Math.abs(ny) < 0.9 ? nx : 0;
+            double ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
+            ux /= ul;
+            uz /= ul;
+            double vxB = ny * uz - nz * uy, vyB = nz * ux - nx * uz, vzB = nx * uy - ny * ux;
+
+            for (int prong = 0; prong < 3; prong++) {
+                double pnx = nx, pny = ny, pnz = nz;
+                int pLen = spikeLen;
+                double baseRad = 1.95;
+                if (prong > 0) {
+                    double pang = (prong == 1 ? 0.5 : 3.6) + r.nextDouble() * 0.5;
+                    double tilt = 0.36;
+                    pnx = nx + tilt * (Math.cos(pang) * ux + Math.sin(pang) * vxB);
+                    pny = ny + tilt * (Math.cos(pang) * uy + Math.sin(pang) * vyB);
+                    pnz = nz + tilt * (Math.cos(pang) * uz + Math.sin(pang) * vzB);
+                    double pl = Math.sqrt(pnx * pnx + pny * pny + pnz * pnz);
+                    pnx /= pl;
+                    pny /= pl;
+                    pnz /= pl;
+                    pLen = Math.max(3, (int) Math.round(spikeLen * 0.62));
+                    baseRad = 1.20;
+                }
+                for (int step = 0; step <= pLen; step++) {
+                    double t = (double) step / Math.max(1, pLen);
+                    double sx = chosen[0] + pnx * step,
+                            sy = chosen[1] + pny * step,
+                            sz = chosen[2] + pnz * step;
+                    double rad = baseRad * (1.0 - 0.66 * t);
+                    int ir = (int) Math.ceil(rad);
+                    for (int dx = -ir; dx <= ir; dx++)
+                        for (int dy = -ir; dy <= ir; dy++)
+                            for (int dz = -ir; dz <= ir; dz++) {
+                                if (dx * dx + dy * dy + dz * dz > rad * rad + 0.15) continue;
+                                int qx = (int) Math.round(sx) + dx,
+                                        qy = (int) Math.round(sy) + dy,
+                                        qz = (int) Math.round(sz) + dz;
+                                long vk = TitanShape.key(qx, qy, qz);
+                                if (step == 0 && prong == 0 && b.cells.containsKey(vk)) continue;
+                                if (seen.add(vk)) {
+                                    int cid =
+                                            (t < 0.38 && dx * dx + dy * dy + dz * dz <= 1)
+                                                            || t > 0.76
+                                                    ? purpleId
+                                                    : voidId;
+                                    b.cells.put(vk, new int[] {cid, 0, 0});
+                                    shardCells.add(vk);
+                                }
                             }
-                        }
-            }
-            if (ny > 0.45 && (crystalLargeId > 0 || crystalMedId > 0)) {
-                int tx = (int) Math.round(chosen[0] + nx * (spikeLen + 1));
-                int ty = (int) Math.round(chosen[1] + ny * (spikeLen + 1));
-                int tz = (int) Math.round(chosen[2] + nz * (spikeLen + 1));
-                long tk = TitanShape.key(tx, ty, tz);
-                if (!b.cells.containsKey(tk)) {
-                    b.cells.put(
-                            tk,
-                            new int[] {crystalLargeId > 0 ? crystalLargeId : crystalMedId, 0, 0});
-                    shardCells.add(tk);
+                }
+                if (pny > 0.35 && (crystalLargeId > 0 || crystalMedId > 0)) {
+                    int tx = (int) Math.round(chosen[0] + pnx * (pLen + 1));
+                    int ty = (int) Math.round(chosen[1] + pny * (pLen + 1));
+                    int tz = (int) Math.round(chosen[2] + pnz * (pLen + 1));
+                    long tk = TitanShape.key(tx, ty, tz);
+                    if (!b.cells.containsKey(tk)) {
+                        b.cells.put(
+                                tk,
+                                new int[] {
+                                    (prong == 0 && crystalLargeId > 0)
+                                            ? crystalLargeId
+                                            : (crystalMedId > 0 ? crystalMedId : crystalLargeId),
+                                    0,
+                                    0
+                                });
+                        shardCells.add(tk);
+                    }
                 }
             }
             if (!shardCells.isEmpty()) {

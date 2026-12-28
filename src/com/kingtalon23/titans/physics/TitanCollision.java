@@ -34,10 +34,10 @@ public final class TitanCollision {
     private static final Map<World, Map<String, Double>> pairCooldowns = new WeakHashMap<>();
     private static int chipSeq;
 
-    record CollisionResult(
+    public record CollisionResult(
             Vector3d sepA, Vector3d sepB, Vector3d dvA, Vector3d dvB, double clashImpulse) {}
 
-    static CollisionResult solveImpulse(
+    public static CollisionResult solveImpulse(
             double massA,
             double massB,
             Vector3d posA,

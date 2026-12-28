@@ -681,7 +681,7 @@ public final class MantisBody extends TitanBody {
     }
 
     @Override
-    public void warnsFrom(Vector3d a) {
+    void warnsFrom(Vector3d a) {
         halt();
         look.set(a).add(0, 1.4, 0);
         hasLook = true;

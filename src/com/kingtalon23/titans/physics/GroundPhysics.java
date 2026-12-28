@@ -387,7 +387,7 @@ public final class GroundPhysics {
         return new BellySample(true, max, avg, pitch, roll);
     }
 
-    static boolean canBreakOnContact(boolean heavy, boolean attackOrFall, boolean sheer) {
+    public static boolean canBreakOnContact(boolean heavy, boolean attackOrFall, boolean sheer) {
         return attackOrFall || heavy && !sheer;
     }
 

@@ -52,7 +52,7 @@ public final class BlockMarkSet {
         return n;
     }
 
-    boolean add(int x, int y, int z, byte kind) {
+    public boolean add(int x, int y, int z, byte kind) {
         boolean[] is = {false, false};
         chunks.compute(
                 key(x >> 5, z >> 5),

@@ -9,10 +9,10 @@ import org.joml.Vector3d;
 import java.util.Random;
 import java.util.function.BiConsumer;
 
-final class TortoiseGait {
-    static final int[] ORDER = {0, 3, 1, 2};
+public final class TortoiseGait {
+    public static final int[] ORDER = {0, 3, 1, 2};
 
-    interface Floor {
+    public interface Floor {
         double at(double x, double z);
     }
 
@@ -21,7 +21,7 @@ final class TortoiseGait {
     private final double s;
     private final Random rng;
 
-    enum Pace {
+    public enum Pace {
         SHELL(1, 0.82, 1),
         BEAR(0.76, 0.76, 0.26),
         LYNX(0.62, 0.69, 0.09),
@@ -35,12 +35,12 @@ final class TortoiseGait {
         }
     }
 
-    Pace pace = Pace.SHELL;
+    public Pace pace = Pace.SHELL;
     private boolean paired;
     int next;
     double since = 9, rock;
 
-    TortoiseGait(Limb[] leg, Vector3d[] rest, double scale, Random rng) {
+    public TortoiseGait(Limb[] leg, Vector3d[] rest, double scale, Random rng) {
         this.leg = leg;
         this.rest = rest;
         s = scale;
@@ -62,7 +62,7 @@ final class TortoiseGait {
         return Math.hypot(p.x + pos.x - leg[i].at.x, p.z + pos.z - leg[i].at.z);
     }
 
-    void feet(
+    public void feet(
             double dt,
             boolean busy,
             boolean can,

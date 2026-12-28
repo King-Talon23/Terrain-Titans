@@ -284,7 +284,7 @@ public final class SwimmerBody extends TitanBody {
     public void turnsTo(Vector3d a) {}
 
     @Override
-    public void warnsFrom(Vector3d a) {
+    void warnsFrom(Vector3d a) {
         threat = 1;
     }
 

@@ -1247,6 +1247,9 @@ public final class SleepingTitanManager {
             Vector3d p = r.getTransform().getPosition();
             int x = (int) Math.floor(p.x), z = (int) Math.floor(p.z);
             for (SleeperRecord s : n.all) {
+                TitanSpecies sk = TitanSpecies.of(s.type);
+                if (sk != null && PlayerClaimTracker.ban(w, sk, s.scale).far(s.ox, s.oz) < 0)
+                    continue;
                 boolean on;
                 if (s.natural || s.base == null || s.top == null) {
                     on =

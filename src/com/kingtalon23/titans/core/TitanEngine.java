@@ -132,35 +132,22 @@ import javax.annotation.Nullable;
 
 public final class TitanEngine {
     static final HytaleLogger LOG = HytaleLogger.forEnclosingClass();
-
     public static final int SECTION_FLAGS = 4;
-
     static final int MAX_CHUNKS = 4;
-
     static final double SWAY_LIMIT = Math.toRadians(25);
-
     static final int LIFT_MAX_BLOCKS = 60000;
 
     public static volatile World world;
-
     public static final List<TitanPart> parts = new ArrayList<>();
-
     public static volatile double swayRate;
-
     public static double swayYaw;
-
     public static long ticks;
-
     static int liftCount;
-
     public static final Random rng = new Random();
 
     static ChunkGrid pendingGrid;
-
     static Vector3i pendingPos;
-
     static float pendingHp = -1f;
-
     static boolean pendingSeen;
 
     public static void log(String msg) {
@@ -771,12 +758,10 @@ public final class TitanEngine {
         return p;
     }
 
-    record Job(World w, int cost, Runnable run, boolean brief, String what) {}
+    private record Job(World w, int cost, Runnable run, boolean brief, String what) {}
 
-    static final ArrayDeque<Job> jobs = new ArrayDeque<>();
-
+    private static final ArrayDeque<Job> jobs = new ArrayDeque<>();
     static final int FILL_STEP = 4000;
-
     public static int fillPerTick = 15000;
 
     public static void later(World w, int cost, Runnable run) {
@@ -787,14 +772,12 @@ public final class TitanEngine {
         jobs.add(new Job(w, cost, run, brief, what));
     }
 
-    static void later(World w, int cost, boolean soon, Runnable run) {
+    private static void later(World w, int cost, boolean soon, Runnable run) {
         jobs.add(new Job(w, cost, run, soon, ""));
     }
 
     public static boolean brief;
-
-    static final double BRIEF_MS = 6;
-
+    private static final double BRIEF_MS = 6;
     public static long made;
 
     public static final class Meter {
@@ -843,7 +826,7 @@ public final class TitanEngine {
         }
     }
 
-    static final List<Meter> meters = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final List<Meter> meters = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public static Meter meter() {
         Meter m = new Meter();
@@ -913,7 +896,7 @@ public final class TitanEngine {
         return true;
     }
 
-    static final Map<Long, Long> asked = new HashMap<>();
+    private static final Map<Long, Long> asked = new HashMap<>();
 
     static void holdWorld(World w, TitanPart p) {
         double r = Math.max(p.cx, Math.max(p.cy, p.cz)) * 16 + 16;
@@ -923,7 +906,7 @@ public final class TitanEngine {
             holdWorld(w, f.ahead(3), 48 + 0.5 * f.span, true);
     }
 
-    static void holdWorld(World w, Vector3d at, double r, boolean alive) {
+    private static void holdWorld(World w, Vector3d at, double r, boolean alive) {
         ChunkStore main = w.getChunkStore();
         var still = ChunkStore.REGISTRY.getNonTickingComponentType();
         List<Ref<ChunkStore>> wakes = alive ? new ArrayList<>() : List.of();
@@ -1034,7 +1017,7 @@ public final class TitanEngine {
     }
 
     @Nullable
-    static TitanPart cutFrom(TitanPart p) {
+    private static TitanPart cutFrom(TitanPart p) {
         for (TitanPart q = p; q != null; q = q.parent) if (q.state == State.FALLING) return q;
         return null;
     }
@@ -1052,18 +1035,18 @@ public final class TitanEngine {
         return true;
     }
 
-    static long counted;
+    private static long counted;
 
     static void broke(TitanPart p, int x, int y, int z) {
         p.marked = true;
         World active = world;
-        if (active != null && p.state == State.ATTACHED)
+        if (active != null && (p.state == State.ATTACHED || p.state == State.HOVER))
             later(
                     active,
                     1,
                     () -> {
                         if (parts.contains(p)
-                                && p.state == State.ATTACHED
+                                && (p.state == State.ATTACHED || p.state == State.HOVER)
                                 && p.blockAt(x, y, z) == 0)
                             LooseVoxelSplitter.afterBreak(active, p, x, y, z);
                     });
@@ -1072,7 +1055,7 @@ public final class TitanEngine {
             if (q.parent == p && q.joint != null && q.joint.near(true, x, y, z)) q.loose = true;
     }
 
-    static void joins(TitanPart p) {
+    private static void joins(TitanPart p) {
         StructuralJoint j =
                 new StructuralJoint(
                         p.neck, p.ball, p.pivot, new Vector3d(p.offset).add(p.parent.pivot));
@@ -1110,7 +1093,7 @@ public final class TitanEngine {
                 });
     }
 
-    static java.util.Set<Long> rock(List<Cell> l) {
+    private static java.util.Set<Long> rock(List<Cell> l) {
         java.util.Set<Long> s = new java.util.HashSet<>();
         java.util.Map<Integer, Boolean> solid = new java.util.HashMap<>();
         for (Cell c : l)
@@ -1119,7 +1102,7 @@ public final class TitanEngine {
         return s;
     }
 
-    static int mainOf(int solids) {
+    private static int mainOf(int solids) {
         return Math.max(1, Math.min(3000, solids / 4));
     }
 
@@ -1147,7 +1130,7 @@ public final class TitanEngine {
                 (int) Math.floor(TitanHealthConfig.tear("share", 0.12) * p.born));
     }
 
-    static void hangs(World w, TitanPart p) {
+    private static void hangs(World w, TitanPart p) {
         if (p.joint == null) {
             if (whole(p) && whole(p.parent)) joins(p);
             return;
@@ -1189,7 +1172,7 @@ public final class TitanEngine {
         tears(w, p);
     }
 
-    static void tears(World w, TitanPart p) {
+    private static void tears(World w, TitanPart p) {
         int ticks = Math.max(1, (int) Math.round(30 * TitanHealthConfig.tear("seconds", 0.5)));
         if (p.tears++ == 0) {
             p.hangs = new Vector3d();
@@ -1225,7 +1208,7 @@ public final class TitanEngine {
         }
     }
 
-    static void sags(TitanPart p) {
+    private static void sags(TitanPart p) {
         double u = Math.min(1, p.tears / Math.max(1, 30 * TitanHealthConfig.tear("seconds", 0.5))),
                 by = Math.toRadians(TitanHealthConfig.tear("sag", 5)) * u * u;
         Vector3d way = p.rot.transform(new Vector3d(p.hangs)),
@@ -1238,7 +1221,7 @@ public final class TitanEngine {
         p.rot.premul(new Quaterniond().rotationAxis(by, axis.x, axis.y, axis.z));
     }
 
-    static boolean gone(TitanPart p, List<Vector3i> cells) {
+    private static boolean gone(TitanPart p, List<Vector3i> cells) {
         for (Vector3i c : cells)
             if (p.sectionAt(c.x, c.y, c.z) == null || p.blockAt(c.x, c.y, c.z) != 0) return false;
         return true;
@@ -1967,7 +1950,7 @@ public final class TitanEngine {
         return byShape;
     }
 
-    static void footfall(World w, TitanPart root, KinematicRig.Limb l, double run) {
+    private static void footfall(World w, TitanPart root, KinematicRig.Limb l, double run) {
         if (root.dying != null || root.walker == null || !l.alive()) return;
         Store<EntityStore> es = w.getEntityStore().getStore();
         double s = root.walker.scale;
@@ -2119,7 +2102,8 @@ public final class TitanEngine {
         if (p.fight != null) p.fight.hold(es);
     }
 
-    static void cliffImpact(World w, TitanPart root, TitanBody k, double drop, Vector3d at) {
+    private static void cliffImpact(
+            World w, TitanPart root, TitanBody k, double drop, Vector3d at) {
         if (root.state == State.FALLING || root.state == State.SETTLED) return;
         log(
                 String.format(
@@ -2416,11 +2400,6 @@ public final class TitanEngine {
         t.setRotation(toRotation3f(p.rot));
     }
 
-    public static TitanPart root(TitanPart p) {
-        while (p.parent != null) p = p.parent;
-        return p;
-    }
-
     public static void pose(
             String part, float pitch, float yaw, float roll, Consumer<String> reply) {
         TitanPart p = findPart(part);
@@ -2556,7 +2535,7 @@ public final class TitanEngine {
         drainRemovals();
     }
 
-    record Removal(
+    private record Removal(
             @Nullable World world,
             Vector3d pos,
             String name,
@@ -2564,11 +2543,9 @@ public final class TitanEngine {
             @Nullable Ref<ChunkStore> gr,
             String gid) {}
 
-    static final java.util.ArrayDeque<Removal> removals = new java.util.ArrayDeque<>();
-
-    static long lastRemoval;
-
-    static final long REMOVAL_GAP_NS = 165_000_000L;
+    private static final java.util.ArrayDeque<Removal> removals = new java.util.ArrayDeque<>();
+    private static long lastRemoval;
+    private static final long REMOVAL_GAP_NS = 165_000_000L;
 
     static void drainRemovals() {
         long now = System.nanoTime();
@@ -2730,7 +2707,7 @@ public final class TitanEngine {
         reply.accept(msg);
     }
 
-    static int swapCore(TitanPart p, int id) {
+    private static int swapCore(TitanPart p, int id) {
         if (p.grid == null) return 0;
         java.util.Set<Integer> cores = new java.util.HashSet<>();
         for (TitanHealthConfig.Size s : TitanHealthConfig.sizes.values())
@@ -2865,5 +2842,10 @@ public final class TitanEngine {
         }
     }
 
-    TitanEngine() {}
+    public static TitanPart root(TitanPart p) {
+        while (p.parent != null) p = p.parent;
+        return p;
+    }
+
+    private TitanEngine() {}
 }

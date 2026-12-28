@@ -14,6 +14,7 @@ import com.hypixel.hytale.math.vector.Rotation3f;
 import com.hypixel.hytale.protocol.AnimationSlot;
 import com.hypixel.hytale.protocol.EntityPart;
 import com.hypixel.hytale.protocol.ModelParticle;
+import com.hypixel.hytale.protocol.MovementStates;
 import com.hypixel.hytale.protocol.PlayerSkin;
 import com.hypixel.hytale.protocol.SoundCategory;
 import com.hypixel.hytale.protocol.packets.entities.SpawnModelParticles;
@@ -22,6 +23,7 @@ import com.hypixel.hytale.server.core.asset.type.model.config.ModelAsset;
 import com.hypixel.hytale.server.core.asset.type.soundevent.config.SoundEvent;
 import com.hypixel.hytale.server.core.entity.AnimationUtils;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
+import com.hypixel.hytale.server.core.entity.movement.MovementStatesComponent;
 import com.hypixel.hytale.server.core.inventory.InventoryComponent;
 import com.hypixel.hytale.server.core.modules.entity.component.ActiveAnimationComponent;
 import com.hypixel.hytale.server.core.modules.entity.component.HeadRotation;
@@ -59,6 +61,7 @@ public final class FlightReplay {
         double x, y, z;
         float by, hy, hp;
         @Nullable String anim;
+        @Nullable String move;
         @Nullable double[] hook;
         boolean boost;
     }
@@ -82,6 +85,7 @@ public final class FlightReplay {
         final Ref<?>[] hooks = new Ref<?>[2];
         int idx;
         @Nullable String curAnim;
+        @Nullable String curMove;
         boolean hooked;
 
         Playback(World w, Recording rec, boolean loop, Ref<EntityStore> actor) {
@@ -137,10 +141,54 @@ public final class FlightReplay {
             f.hy = f.by;
         }
         f.anim = flightClip;
+        f.move = sampleMove(es, ref, p, f.by, r.rec.frames);
         if (hookAnchor != null) f.hook = new double[] {hookAnchor.x, hookAnchor.y, hookAnchor.z};
         f.boost = r.boostNext;
         r.boostNext = false;
         r.rec.frames.add(f);
+    }
+
+    private static String sampleMove(
+            Store<EntityStore> es,
+            Ref<EntityStore> ref,
+            Vector3d p,
+            float bodyYaw,
+            List<Frame> prev) {
+        MovementStatesComponent mc =
+                es.getComponent(ref, MovementStatesComponent.getComponentType());
+        MovementStates ms = mc == null ? null : mc.getMovementStates();
+        double hSpd = 0, dy = 0;
+        boolean backward = false;
+        if (!prev.isEmpty()) {
+            Frame last = prev.get(prev.size() - 1);
+            double dx = p.x - last.x, dz = p.z - last.z;
+            dy = p.y - last.y;
+            hSpd = Math.hypot(dx, dz);
+            if (hSpd > 0.03) {
+                double fx = -Math.sin(bodyYaw), fz = -Math.cos(bodyYaw);
+                backward = (dx * fx + dz * fz) < -0.02;
+            }
+        }
+        if (ms != null) {
+            if (ms.swimming) return hSpd > 0.14 ? "SwimFast" : (hSpd > 0.03 ? "Swim" : "SwimIdle");
+            if (!ms.onGround)
+                return (ms.jumping || dy > 0.06) ? (hSpd > 0.16 ? "JumpSprint" : "Jump") : "Fall";
+            boolean crouch = ms.crouching || ms.forcedCrouching;
+            if (crouch)
+                return (ms.walking || ms.running || hSpd > 0.04)
+                        ? (backward ? "CrouchWalkBackward" : "CrouchWalk")
+                        : "Crouch";
+            if (ms.sprinting || hSpd > 0.21) return backward ? "RunBackward" : "Sprint";
+            if (ms.running || hSpd > 0.13) return backward ? "RunBackward" : "Run";
+            if (ms.walking || hSpd > 0.04) return backward ? "WalkBackward" : "Walk";
+            return "Idle";
+        }
+        if (dy > 0.08) return "Jump";
+        if (dy < -0.12) return "Fall";
+        if (hSpd > 0.21) return backward ? "RunBackward" : "Sprint";
+        if (hSpd > 0.13) return backward ? "RunBackward" : "Run";
+        if (hSpd > 0.04) return backward ? "WalkBackward" : "Walk";
+        return "Idle";
     }
 
     static void tick(World w, Store<EntityStore> es) {
@@ -157,6 +205,7 @@ public final class FlightReplay {
                 return;
             }
         }
+        Frame prevF = pb.idx > 0 ? pb.rec.frames.get(pb.idx - 1) : null;
         Frame f = pb.rec.frames.get(pb.idx++);
         TransformComponent tr = es.getComponent(pb.actor, TransformComponent.getComponentType());
         if (tr != null) {
@@ -165,6 +214,34 @@ public final class FlightReplay {
         }
         HeadRotation hr = es.getComponent(pb.actor, HeadRotation.getComponentType());
         if (hr != null) hr.setRotation(new Rotation3f(f.hp, f.hy, 0f));
+
+        String wantMove = f.move;
+        if (wantMove == null) {
+            double hSpd = prevF == null ? 0 : Math.hypot(f.x - prevF.x, f.z - prevF.z);
+            double dy = prevF == null ? 0 : f.y - prevF.y;
+            if (dy > 0.08) wantMove = "Jump";
+            else if (dy < -0.12) wantMove = "Fall";
+            else if (hSpd > 0.21) wantMove = "Sprint";
+            else if (hSpd > 0.13) wantMove = "Run";
+            else if (hSpd > 0.04) wantMove = "Walk";
+            else wantMove = "Idle";
+        }
+        if (f.anim == null) {
+            if (!wantMove.equals(pb.curMove)) {
+                try {
+                    AnimationUtils.playAnimation(
+                            pb.actor, AnimationSlot.Movement, wantMove, true, es);
+                } catch (RuntimeException ignored) {
+                }
+                pb.curMove = wantMove;
+            }
+        } else if (pb.curMove != null) {
+            try {
+                AnimationUtils.stopAnimation(pb.actor, AnimationSlot.Movement, true, es);
+            } catch (RuntimeException ignored) {
+            }
+            pb.curMove = null;
+        }
 
         if (f.anim != null && !f.anim.equals(pb.curAnim)) {
             try {

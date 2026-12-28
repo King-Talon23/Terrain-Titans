@@ -27,7 +27,7 @@ public final class RubbleBodySimulator {
     private static final double H = DT / SUB, TOP_SPEED = 68, FRICTION = 0.65;
     static final double LONG = 1.5;
 
-    interface Solid {
+    public interface Solid {
         boolean at(int x, int y, int z);
     }
 
@@ -37,33 +37,33 @@ public final class RubbleBodySimulator {
         private final int x0, y0, z0, nx, ny, nz;
         private final int[] cell;
         private final byte[] deep;
-        final Vector3d com = new Vector3d();
+        public final Vector3d com = new Vector3d();
         private final double[][] pts;
         final Vector3d[] volumeSamples;
-        double submerged;
+        public double submerged;
         private final Matrix3d inv = new Matrix3d(), invW = new Matrix3d();
         final double radius, length, width;
         final Vector3d axis = new Vector3d();
         public final Vector3d x = new Vector3d(), v = new Vector3d(), w = new Vector3d();
-        final Quaterniond q = new Quaterniond();
+        public final Quaterniond q = new Quaterniond();
         final Vector3d push = new Vector3d(1, 0, 0);
         private double standing;
-        int quiet;
-        boolean touching;
+        public int quiet;
+        public boolean touching;
         private int loose;
-        double hit, collision;
+        public double hit, collision;
         String hitOther;
         double landed;
         final Vector3d hitAt = new Vector3d();
-        double[] support;
+        public double[] support;
 
-        Body(String name, List<int[]> cells, double scale) {
+        public Body(String name, List<int[]> cells, double scale) {
             this(name, cells, scale, null);
         }
 
-        final double mass;
+        public final double mass;
 
-        Body(String name, List<int[]> cells, double scale, double[] masses) {
+        public Body(String name, List<int[]> cells, double scale, double[] masses) {
             this.name = name;
             n = cells.size();
             int[] a = {1 << 30, 1 << 30, 1 << 30}, b = {-1 << 30, -1 << 30, -1 << 30};
@@ -172,7 +172,7 @@ public final class RubbleBodySimulator {
             return cell;
         }
 
-        double[][] skinPoints() {
+        public double[][] skinPoints() {
             return pts;
         }
 
@@ -228,7 +228,7 @@ public final class RubbleBodySimulator {
             return out.toArray(new double[0][]);
         }
 
-        void place(Vector3d pivot, Vector3d pos, Quaterniond rot) {
+        public void place(Vector3d pivot, Vector3d pos, Quaterniond rot) {
             q.set(rot).normalize();
             x.set(com).sub(pivot);
             q.transform(x).add(pos);
@@ -396,20 +396,20 @@ public final class RubbleBodySimulator {
         int supportCell;
     }
 
-    final List<Body> bodies = new ArrayList<>();
+    public final List<Body> bodies = new ArrayList<>();
     final List<Joint> joints = new ArrayList<>();
     final double scale;
-    double time, limit;
+    public double time, limit;
     private final Set<Long> apart = new HashSet<>();
     private final List<Touch> touches = new ArrayList<>();
     private int used;
-    double calm;
+    public double calm;
 
     void changedSupport() {
         calm = 0;
     }
 
-    RubbleBodySimulator(double scale) {
+    public RubbleBodySimulator(double scale) {
         this.scale = scale;
         limit = 5 * Math.sqrt(Math.max(0.5, scale));
     }
@@ -458,8 +458,8 @@ public final class RubbleBodySimulator {
         return q <= 0.02 ? 9 : -Math.log(q) / 0.1;
     }
 
-    double surface = Double.NaN, sinks = 4.5;
-    Solid liquid;
+    public double surface = Double.NaN, sinks = 4.5;
+    public Solid liquid;
 
     interface MovingGround {
         void velocity(int x, int y, int z, Vector3d result);
@@ -467,8 +467,8 @@ public final class RubbleBodySimulator {
 
     MovingGround movingGround;
 
-    static final class Kinematic {
-        final Vector3d pos = new Vector3d(),
+    public static final class Kinematic {
+        public final Vector3d pos = new Vector3d(),
                 vel = new Vector3d(),
                 angVel = new Vector3d(),
                 pivot = new Vector3d();
@@ -476,7 +476,7 @@ public final class RubbleBodySimulator {
         final double radius;
         final Solid localSolid;
 
-        Kinematic(
+        public Kinematic(
                 Vector3d pos,
                 Quaterniond rot,
                 Vector3d vel,
@@ -494,10 +494,10 @@ public final class RubbleBodySimulator {
         }
     }
 
-    final List<Kinematic> kinematics = new ArrayList<>();
+    public final List<Kinematic> kinematics = new ArrayList<>();
     boolean joltStepped;
 
-    boolean afloat() {
+    public boolean afloat() {
         for (Body b : bodies) {
             if (b.submerged > 0 && b.mass / b.n < 1.55) {
                 if (!b.touching || (!Double.isNaN(surface) && b.x.y >= surface - 1.25)) return true;
@@ -538,7 +538,7 @@ public final class RubbleBodySimulator {
         return !Double.isNaN(surface);
     }
 
-    void tick(Solid g) {
+    public void tick(Solid g) {
         for (Body body : bodies) waterImpulse(body);
         for (Body b : bodies) {
             b.hit = b.collision;
@@ -828,7 +828,7 @@ public final class RubbleBodySimulator {
         }
     }
 
-    void collide(Body a, Body b) {
+    public void collide(Body a, Body b) {
         if (a.x.distanceSquared(b.x) > (a.radius + b.radius) * (a.radius + b.radius)) return;
         used = 0;
         a.turn();
@@ -954,7 +954,7 @@ public final class RubbleBodySimulator {
         if (c.b != null) c.b.shove(c.rb, j, -1);
     }
 
-    boolean atRest() {
+    public boolean atRest() {
         for (Joint j : joints) if (!j.open) return false;
         if (!Double.isNaN(surface) && time < 9.0) return false;
         if (time < 2.2) return false;
@@ -1158,8 +1158,8 @@ public final class RubbleBodySimulator {
                 : new double[] {-60, 60, 60, 60};
     }
 
-    static final class Cell {
-        int x, y, z;
+    public static final class Cell {
+        public int x, y, z;
         Body b;
         int of;
 
@@ -1506,7 +1506,7 @@ public final class RubbleBodySimulator {
         return out;
     }
 
-    static List<Cell> debrisCells(Body b) {
+    public static List<Cell> debrisCells(Body b) {
         List<Cell> out = new ArrayList<>(b.n);
         Set<Long> used = new HashSet<>();
         Vector3d center = new Vector3d();
@@ -1544,7 +1544,7 @@ public final class RubbleBodySimulator {
 
     static final int BELOW = 96;
 
-    static List<Cell> heap(List<List<Cell>> all, Solid g, int[] lost) {
+    public static List<Cell> heap(List<List<Cell>> all, Solid g, int[] lost) {
         Map<Long, Cell> have = new HashMap<>();
         all = new ArrayList<>(all);
         all.sort(Comparator.comparingDouble(l -> l.isEmpty() ? 0 : l.get(0).b.x.y));

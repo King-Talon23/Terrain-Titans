@@ -3,6 +3,7 @@ package com.kingtalon23.titans.physics;
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.chunk.BlockOperations;
+import com.kingtalon23.titans.core.ChunkGridBudget;
 import com.kingtalon23.titans.core.TitanEngine;
 import com.kingtalon23.titans.core.TitanPart;
 import com.kingtalon23.titans.shape.TitanShape;
@@ -45,19 +46,16 @@ public final class LooseVoxelSplitter {
             TitanPart p, TitanPart.Cell start, Map<Long, TitanPart.Cell> authored) {
         Set<TitanPart.Cell> found = new java.util.LinkedHashSet<>();
         ArrayDeque<TitanPart.Cell> todo = new ArrayDeque<>();
-        if (p.state != TitanPart.State.ATTACHED) return Set.of();
+        if (p.state != TitanPart.State.ATTACHED && p.state != TitanPart.State.HOVER)
+            return Set.of();
         found.add(start);
         todo.add(start);
         while (!todo.isEmpty()) {
             var c = todo.remove();
             int x = c.x(), y = c.y(), z = c.z();
-            int material = DebrisSnapshotManager.sort(c.id());
-            if (p.isHeart(x, y, z)
-                    || c.filler() != 0
-                    || p.blockAt(x, y, z) != c.id()
-                    || (material != DebrisSnapshotManager.ROCK
-                            && material != DebrisSnapshotManager.WOOD)) return Set.of();
-            if (p.neck.isEmpty() && p.pivot.distanceSquared(x + 0.5, y + 0.5, z + 0.5) <= 2)
+            if (p.isHeart(x, y, z) || c.filler() != 0 || p.blockAt(x, y, z) != c.id())
+                return Set.of();
+            if (p.neck.isEmpty() && p.pivot.distanceSquared(x + 0.5, y + 0.5, z + 0.5) <= 4)
                 return Set.of();
             for (var n : p.neck) if (n.x == x && n.y == y && n.z == z) return Set.of();
             for (var child : p.children)
@@ -74,7 +72,7 @@ public final class LooseVoxelSplitter {
                 if (found.add(neighbor)) todo.add(neighbor);
             }
         }
-        return found.size() == p.blocks.size() ? Set.of() : found;
+        return found.size() >= p.blocks.size() / 2 ? Set.of() : found;
     }
 
     private static void release(
@@ -89,6 +87,56 @@ public final class LooseVoxelSplitter {
         p.releasing.addAll(keys);
         Vector3d local = new Vector3d(c.x() + 0.5, c.y() + 0.5, c.z() + 0.5).sub(p.pivot);
         Vector3d center = p.rot.transform(new Vector3d(local)).add(p.pos);
+        boolean useTier1 =
+                island.size() >= Math.max(6, ChunkGridBudget.minHeroBlocks(world, center))
+                        && ChunkGridBudget.canSpawnDebrisGrid(
+                                world, center, TitanPart.PartRole.DEBRIS_STANDARD);
+        if (!useTier1) {
+            p.releasing.removeAll(keys);
+            if (!TitanEngine.parts.contains(p) || !transfer(p, island)) return;
+            var es = world.getEntityStore().getStore();
+            int spawned = 0;
+            for (var cell : island) {
+                if (spawned >= 16) break;
+                String bKey = TitanEngine.blockName(cell.id());
+                if (bKey == null || bKey.isEmpty()) continue;
+                Vector3d l =
+                        new Vector3d(cell.x() + 0.5, cell.y() + 0.5, cell.z() + 0.5).sub(p.pivot);
+                Vector3d wp = p.rot.transform(new Vector3d(l)).add(p.pos);
+                Vector3d vel =
+                        new Vector3d(
+                                (TitanEngine.rng.nextDouble() - 0.5) * 2.5,
+                                1.2 + TitanEngine.rng.nextDouble() * 1.5,
+                                (TitanEngine.rng.nextDouble() - 0.5) * 2.5);
+                Vector3d spin =
+                        new Vector3d(
+                                (TitanEngine.rng.nextDouble() - 0.5) * 5.0,
+                                (TitanEngine.rng.nextDouble() - 0.5) * 5.0,
+                                (TitanEngine.rng.nextDouble() - 0.5) * 5.0);
+                BlockEntityPool.spawn(
+                        world,
+                        es,
+                        bKey,
+                        cell.id(),
+                        wp,
+                        new Quaterniond(p.rot),
+                        vel,
+                        spin,
+                        0.92f,
+                        false);
+                spawned++;
+            }
+            TitanEngine.log(
+                    "VOXEL TIER2 RELEASE source="
+                            + p.name
+                            + " blocks="
+                            + island.size()
+                            + " shards="
+                            + spawned
+                            + " at="
+                            + TitanEngine.formatVector(center));
+            return;
+        }
         Vector3d pivot = new Vector3d(c.x() + 0.5, c.y() + 0.5, c.z() + 0.5);
         String name = "chip" + (++sequence) + "_" + p.name;
         var made =

@@ -781,7 +781,7 @@ public final class ScuttlerBody extends TitanBody {
     }
 
     @Override
-    public void warnsFrom(Vector3d a) {
+    void warnsFrom(Vector3d a) {
         halt();
         calm();
         threatens(2.4 * q);

@@ -22,9 +22,9 @@ public final class ChunkGridBudget {
     public static final int DEBRIS_TOTAL_CAP = 28;
     static final int LIMB_RESERVE = SAFE_TOTAL_CAP - DEBRIS_TOTAL_CAP;
     static final int MAX_DEBRIS_GRIDS = 12;
-    static final int CLIENT_GRACE_TICKS = 10;
+    public static final int CLIENT_GRACE_TICKS = 10;
     static final double SAFETY_PAD = 64.0;
-    static final long RESERVATION_TTL_TICKS = 600L;
+    public static final long RESERVATION_TTL_TICKS = 600L;
     private static final long FRACTURE_COOLDOWN_TICKS = 10;
     private static long lastFractureTick = -100;
     private static long nextResId = 1;
@@ -43,7 +43,7 @@ public final class ChunkGridBudget {
         @Nullable final World world;
         final Vector3d pos;
         final double extent;
-        int remaining;
+        public int remaining;
         final String tag;
         long expiresTick;
         boolean released;
@@ -104,7 +104,7 @@ public final class ChunkGridBudget {
 
     private ChunkGridBudget() {}
 
-    static void resetAll() {
+    public static void resetAll() {
         lastFractureTick = -100;
         lastMaintainTick = -100;
         reservations.clear();
@@ -131,13 +131,13 @@ public final class ChunkGridBudget {
                 && (TitanEngine.ticks - lastFractureTick) >= FRACTURE_COOLDOWN_TICKS;
     }
 
-    static void recordRecentRemoval(@Nullable World w, @Nullable Vector3d pos) {
+    public static void recordRecentRemoval(@Nullable World w, @Nullable Vector3d pos) {
         if (pos == null) return;
         recentRemovals.add(
                 new RecentRemoval(w, new Vector3d(pos), TitanEngine.ticks + CLIENT_GRACE_TICKS));
     }
 
-    static void purgeExpired() {
+    public static void purgeExpired() {
         long now = TitanEngine.ticks;
         reservations.removeIf(r -> r.released || r.remaining <= 0 || now >= r.expiresTick);
         recentRemovals.removeIf(rr -> now >= rr.expiresTick);
@@ -228,7 +228,7 @@ public final class ChunkGridBudget {
         return worst != null ? worst : new Snapshot(0, 0, 0, 0, 0, 0, 0);
     }
 
-    static int tier1DebrisCap(World w, @Nullable Vector3d at) {
+    public static int tier1DebrisCap(World w, @Nullable Vector3d at) {
         if (isWakeFlushActive(w, at)) return 0;
         Snapshot s = snapshotAt(w, at, 24.0);
         int free = Math.max(0, DEBRIS_TOTAL_CAP - s.nonDebrisTotal());
@@ -246,7 +246,7 @@ public final class ChunkGridBudget {
         return Math.max(0, Math.min(DEBRIS_TOTAL_CAP - s.total(), cap - s.debrisTotal()));
     }
 
-    static int minHeroBlocks(World w, @Nullable Vector3d at) {
+    public static int minHeroBlocks(World w, @Nullable Vector3d at) {
         int cap = tier1DebrisCap(w, at);
         if (cap >= 8) return 12;
         if (cap >= 4) return 24;
@@ -257,7 +257,8 @@ public final class ChunkGridBudget {
         return canSpawnDebrisGrid(w, null, TitanPart.PartRole.DEBRIS_STANDARD);
     }
 
-    static boolean canSpawnDebrisGrid(World w, @Nullable Vector3d at, TitanPart.PartRole role) {
+    public static boolean canSpawnDebrisGrid(
+            World w, @Nullable Vector3d at, TitanPart.PartRole role) {
         if (isWakeFlushActive(w, at)) return false;
         Snapshot s = snapshotAt(w, at, 24.0);
         if (role == TitanPart.PartRole.DEBRIS_HERO) {
@@ -297,7 +298,7 @@ public final class ChunkGridBudget {
         reservations.remove(r);
     }
 
-    static boolean consumeReservation(@Nullable World w, Vector3d pos) {
+    public static boolean consumeReservation(@Nullable World w, Vector3d pos) {
         purgeExpired();
         for (Reservation r : reservations) {
             if (r.released || r.remaining <= 0) continue;
@@ -385,7 +386,7 @@ public final class ChunkGridBudget {
                 + BlockEntityPool.POOL_CAP;
     }
 
-    static Snapshot evaluateOffline(
+    public static Snapshot evaluateOffline(
             List<Viewer> viewers,
             List<Vector3d> partPos,
             List<TitanPart.PartRole> partRoles,

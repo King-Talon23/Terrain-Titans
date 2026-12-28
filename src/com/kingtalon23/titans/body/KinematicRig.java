@@ -173,7 +173,7 @@ public final class KinematicRig {
         private final Quaterniond rot0 = new Quaterniond(), rot1 = new Quaterniond();
         private double t, dur, settle, apex, toeUp, outX, outZ;
 
-        Limb(
+        public Limb(
                 Bone upper,
                 Bone lower,
                 Bone end,
@@ -235,7 +235,7 @@ public final class KinematicRig {
             return goal;
         }
 
-        void swing(
+        public void swing(
                 Vector3d place,
                 Quaterniond rot,
                 double apexY,
@@ -270,7 +270,7 @@ public final class KinematicRig {
             }
         }
 
-        void advance(double dt) {
+        public void advance(double dt) {
             if (!swinging) return;
             t += dt;
             double u = u(),
@@ -316,7 +316,7 @@ public final class KinematicRig {
             return to;
         }
 
-        void dropTargetY(double newY) {
+        public void dropTargetY(double newY) {
             double dy = newY - to.y;
             to.y = newY;
             heel1.y += dy;

@@ -536,7 +536,7 @@ public final class DebrisSnapshotManager {
     private static long windowStart;
     private static int emitted;
 
-    static boolean canEmit(int live, int pendingRemoval, int thisSecond) {
+    public static boolean canEmit(int live, int pendingRemoval, int thisSecond) {
         return live + pendingRemoval < 8 && thisSecond < 4;
     }
 

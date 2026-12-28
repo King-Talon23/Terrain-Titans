@@ -76,40 +76,25 @@ import java.util.function.Consumer;
 import javax.annotation.Nullable;
 
 public final class TitanCombatController {
+
     final World w;
-
     final TitanPart root;
-
-    final TitanBody k;
-
+    private final TitanBody k;
     final double s, strong;
     public boolean brain, tame;
-
     public boolean test;
-
     public final TitanMind mind;
-
-    final CombatTactics tactics;
-
-    boolean met;
-
-    @Nullable Vector3d there;
-
-    final TitanBehavior life;
-
-    @Nullable final HearingSensor ears;
-
-    final Set<PlayerRef> aloft = new HashSet<>();
-
-    @Nullable final HuntDirective hunt;
-
-    boolean obeys, walksFor;
-
-    double ordered;
-
-    boolean quiet;
-
-    TitanAttack action;
+    private final CombatTactics tactics;
+    private boolean met;
+    @Nullable private Vector3d there;
+    private final TitanBehavior life;
+    @Nullable private final HearingSensor ears;
+    private final Set<PlayerRef> aloft = new HashSet<>();
+    @Nullable private final HuntDirective hunt;
+    private boolean obeys, walksFor;
+    private double ordered;
+    private boolean quiet;
+    private TitanAttack action;
 
     @Nullable
     public TitanAttack strikes() {
@@ -117,88 +102,52 @@ public final class TitanCombatController {
         return a != null && !a.aborted() && a.striking() ? a : null;
     }
 
-    boolean hurts;
+    private boolean hurts;
+    @Nullable private TitanEngine.Meter meter;
+    private String last = "";
+    private boolean twice;
+    private final Map<String, Double> ready = new HashMap<>();
+    private final Set<Object> hit = new HashSet<>();
+    private final Map<PlayerRef, Double> riding = new HashMap<>();
+    private double time, pause, shakeAgain, digWait;
+    private double corePulseCd, corePulseCharge;
+    @Nullable private ThrownBoulder slab;
+    private int stumbles;
+    private final Vector3d speed = new Vector3d();
+    @Nullable private Vector3d seen;
+    private double[] wide = new double[2];
+    private final Vector3d aim = new Vector3d();
+    private String waiting;
+    private double waitingFor;
+    @Nullable private Vector3d waitAt;
+    @Nullable private Vector3d playAt;
+    @Nullable private Consumer<String> waitReply;
 
-    @Nullable TitanEngine.Meter meter;
+    private final java.util.ArrayDeque<QueuedOrder> orderQueue = new java.util.ArrayDeque<>();
+    private static int slabs;
+    private boolean made;
+    private double nothing;
+    private double after;
+    private double looked;
+    private final KinematicRig.Ground ground;
+    private final SensorySystem senses;
+    private boolean blind, knows;
+    @Nullable private Vector3d lastSeen;
+    @Nullable private SensorySystem.Clue clue;
+    @Nullable private SensorySystem.Clue told;
+    private double feelUntil, sense;
+    private final Map<PlayerRef, Vector3d> onIt = new HashMap<>();
 
-    String last = "";
-
-    boolean twice;
-
-    final Map<String, Double> ready = new HashMap<>();
-
-    final Set<Object> hit = new HashSet<>();
-
-    final Map<PlayerRef, Double> riding = new HashMap<>();
-
-    double time, pause, shakeAgain, digWait;
-    double corePulseCd, corePulseCharge;
-
-    @Nullable ThrownBoulder slab;
-
-    int stumbles;
-
-    final Vector3d speed = new Vector3d();
-
-    @Nullable Vector3d seen;
-
-    double[] wide = new double[2];
-
-    final Vector3d aim = new Vector3d();
-
-    String waiting;
-
-    double waitingFor;
-
-    @Nullable Vector3d waitAt;
-
-    @Nullable Vector3d playAt;
-
-    @Nullable Consumer<String> waitReply;
-
-    final java.util.ArrayDeque<QueuedOrder> orderQueue = new java.util.ArrayDeque<>();
-
-    static int slabs;
-
-    boolean made;
-
-    double nothing;
-
-    double after;
-
-    double looked;
-
-    final KinematicRig.Ground ground;
-
-    final SensorySystem senses;
-
-    boolean blind, knows;
-
-    @Nullable Vector3d lastSeen;
-
-    @Nullable SensorySystem.Clue clue;
-
-    @Nullable SensorySystem.Clue told;
-
-    double feelUntil, sense;
-
-    final Map<PlayerRef, Vector3d> onIt = new HashMap<>();
-
-    final Map<PlayerRef, TrajectoryArc> arcs = new HashMap<>();
-
-    @Nullable Object offWho;
-
-    int offStage;
-
-    double offAt = -99, offNext, offWalks;
-
-    boolean onGuest;
-
-    double guestLies;
+    private final Map<PlayerRef, TrajectoryArc> arcs = new HashMap<>();
+    @Nullable private Object offWho;
+    private int offStage;
+    private double offAt = -99, offNext, offWalks;
+    private boolean onGuest;
+    private double guestLies;
 
     final BaseBoundaryGuard edge;
 
-    TitanCombatController(World w, TitanPart root) {
+    private TitanCombatController(World w, TitanPart root) {
         this.w = w;
         this.root = root;
         k = root.walker;
@@ -322,7 +271,7 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    String asCue(String mv) {
+    private String asCue(String mv) {
         if (mv.startsWith("cue:")) return mv.substring(4);
         for (String c : k.cues().split(",")) if (c.trim().equalsIgnoreCase(mv)) return c.trim();
         return null;
@@ -435,7 +384,7 @@ public final class TitanCombatController {
                                 : " (+" + f.orderQueue.size() + " chained)"));
     }
 
-    String style() {
+    private String style() {
         Foe t =
                 waitAt != null
                         ? Foe.guess(
@@ -662,16 +611,25 @@ public final class TitanCombatController {
             return;
         }
         if (k.ban != null && waiting == null && !k.ban.none()) {
+            boolean hollows = root.corrupted && HollowsEventManager.isFinalHunt(w);
             Foe prey =
                     !fights
                             ? null
-                            : brain
+                            : (brain || hollows)
                                     ? nearest(
                                             all,
                                             false,
-                                            MoveLibrary.rule("brain", "range", 80) * Math.max(1, s))
+                                            hollows
+                                                    ? 9999
+                                                    : MoveLibrary.rule("brain", "range", 80)
+                                                            * Math.max(1, s))
                                     : known(all, mind.about);
-            boolean in = prey != null && sheltered(prey), shot = false;
+            boolean
+                    in =
+                            prey != null
+                                    && (sheltered(prey)
+                                            || k.ban.far(prey.pos().x, prey.pos().z) < 0),
+                    shot = false;
             for (Foe f : all) {
                 TitanMind.Known a = f.creative() ? null : mind.known(f.who());
                 if (a != null
@@ -686,16 +644,17 @@ public final class TitanCombatController {
                 edge.open();
                 nothing = 0;
             }
+            if (in) {
+                nothing = 0;
+                if (prey.who() != null) mind.leaves(prey.who());
+                mind.soothe();
+                fights = false;
+            }
             if (edge.tick(in ? prey.pos() : null, shot, dt)) {
                 life.stop();
                 if (hunt != null) hunt.stop();
                 life.now = edge.now();
                 return;
-            }
-            if (in) {
-                nothing = 0;
-                mind.leaves(prey.who());
-                fights = false;
             }
         } else if (edge.busy()) edge.stop();
         if (hunt != null) {
@@ -795,15 +754,12 @@ public final class TitanCombatController {
         think(t, d, rider);
     }
 
-    @Nullable PlayerRef wokeBy;
+    @Nullable private PlayerRef wokeBy;
+    private final Map<Object, Double> perched = new HashMap<>();
+    private double listens;
+    private boolean restless;
 
-    final Map<Object, Double> perched = new HashMap<>();
-
-    double listens;
-
-    boolean restless;
-
-    void slumbers(Store<EntityStore> es, double dt) {
+    private void slumbers(Store<EntityStore> es, double dt) {
         life.now = k.posture();
         if ((listens -= dt) > 0) return;
         listens = 0.33;
@@ -906,9 +862,9 @@ public final class TitanCombatController {
         if (c != null) SafeExecutor.on(w, () -> erupts(c));
     }
 
-    final Map<Object, Vector3d[]> ways = new HashMap<>();
+    private final Map<Object, Vector3d[]> ways = new HashMap<>();
 
-    Vector3d moves(Foe f, double dt) {
+    private Vector3d moves(Foe f, double dt) {
         if (f.who() == null) return new Vector3d();
         Vector3d[] a =
                 ways.computeIfAbsent(
@@ -919,7 +875,7 @@ public final class TitanCombatController {
         return a[1];
     }
 
-    void hunts(Store<EntityStore> es, List<Foe> all, double dt, boolean fights) {
+    private void hunts(Store<EntityStore> es, List<Foe> all, double dt, boolean fights) {
         ways.keySet().removeIf(p -> all.stream().noneMatch(f -> f.who() == p));
         if (waiting != null) {
             Foe t =
@@ -1077,7 +1033,7 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    Foe feels(Foe t) {
+    private Foe feels(Foe t) {
         Vector3d g = t.who() == null ? null : ears.guess(t.who(), time);
         if (g == null) return null;
         double h = ground.top(g.x, g.z, g.y + 1);
@@ -1085,7 +1041,7 @@ public final class TitanCombatController {
         return t.at(g);
     }
 
-    boolean getsRid(List<Foe> all, double dt) {
+    private boolean getsRid(List<Foe> all, double dt) {
         if (mind.want != TitanMind.Want.OFF || mind.about == null) return false;
         Foe t = null;
         for (Foe f : all) if (f.who() == mind.about.id) t = f;
@@ -1128,7 +1084,7 @@ public final class TitanCombatController {
         return true;
     }
 
-    void current(Store<EntityStore> es, List<Foe> all, TitanAttack a, double dt) {
+    private void current(Store<EntityStore> es, List<Foe> all, TitanAttack a, double dt) {
         if (!hurts || (flowWait -= dt) > 0) return;
         flowWait = 0.13;
         for (Foe f : all) {
@@ -1147,11 +1103,10 @@ public final class TitanCombatController {
         }
     }
 
-    final Set<PlayerRef> drifted = new HashSet<>();
+    private final Set<PlayerRef> drifted = new HashSet<>();
+    private double flowWait;
 
-    double flowWait;
-
-    void rubs(Store<EntityStore> es, List<Foe> all, double dt) {
+    private void rubs(Store<EntityStore> es, List<Foe> all, double dt) {
         if ((shakeAgain -= dt) > 0) return;
         shakeAgain = 0.9;
         for (Foe f : all) {
@@ -1174,7 +1129,7 @@ public final class TitanCombatController {
         }
     }
 
-    TitanMind.Touch touch(Foe f) {
+    private TitanMind.Touch touch(Foe f) {
         if (f.who() == null) return TitanMind.Touch.NONE;
         if (InteriorRoomManager.inside(f.who()) && f.pos().distance(k.middle()) < 25 * s)
             return TitanMind.Touch.IN;
@@ -1185,13 +1140,13 @@ public final class TitanCombatController {
                 : hangs(f) ? TitanMind.Touch.TIED : TitanMind.Touch.NONE;
     }
 
-    boolean hangs(Foe f) {
+    private boolean hangs(Foe f) {
         return !f.onGround() && GrappleRigController.hangsOn(f.who().getUuid(), root) != null;
     }
 
-    final Map<PlayerRef, double[]> carried = new HashMap<>();
+    private final Map<PlayerRef, double[]> carried = new HashMap<>();
 
-    void carries(List<Foe> all, double dt) {
+    private void carries(List<Foe> all, double dt) {
         for (Foe f : all) {
             boolean now = f.who() != null && (on(f) != null || hangs(f));
             double[] c =
@@ -1224,7 +1179,7 @@ public final class TitanCombatController {
         return p;
     }
 
-    void swings(List<Foe> all) {
+    private void swings(List<Foe> all) {
         for (Foe f : all) {
             boolean now =
                     f.who() != null
@@ -1242,7 +1197,7 @@ public final class TitanCombatController {
         if (!arcs.isEmpty()) arcs.keySet().removeIf(p -> all.stream().noneMatch(f -> f.who() == p));
     }
 
-    Vector3d meets(Foe t, double seconds) {
+    private Vector3d meets(Foe t, double seconds) {
         TrajectoryArc a = t.who() == null ? null : arcs.get(t.who());
         return (a == null
                         ? new Vector3d(t.pos())
@@ -1253,7 +1208,7 @@ public final class TitanCombatController {
                 .add(0, 0.9, 0);
     }
 
-    void watches(Foe t) {
+    private void watches(Foe t) {
         if (t.pos().distance(k.head.pos) > 5 * s) {
             k.hasLook = true;
             k.look.set(t.pos()).add(0, 1, 0);
@@ -1261,10 +1216,10 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    record Grip(TitanPart on, Vector3d in, ImprovisedAttacks.Slap with) {}
+    private record Grip(TitanPart on, Vector3d in, ImprovisedAttacks.Slap with) {}
 
     @Nullable
-    Grip grip(Foe t, TitanMind.Touch how) {
+    private Grip grip(Foe t, TitanMind.Touch how) {
         TitanPart on = how == TitanMind.Touch.IN ? null : on(t);
         if (how == TitanMind.Touch.IN)
             for (TitanPart p : TitanEngine.parts)
@@ -1290,7 +1245,7 @@ public final class TitanCombatController {
         return best == null ? null : new Grip(on, in, best);
     }
 
-    void hand(
+    private void hand(
             Foe t,
             TitanMind.Touch how,
             Grip g,
@@ -1327,7 +1282,7 @@ public final class TitanCombatController {
         if (gentle) quiet = true;
     }
 
-    void gesture(String name, Vector3d at) {
+    private void gesture(String name, Vector3d at) {
         MoveLibrary.Move m = MoveLibrary.gestures.get(name);
         if (m == null || !k.standing() || k.cannot(m) != null) return;
         hit.clear();
@@ -1342,7 +1297,7 @@ public final class TitanCombatController {
         action.event = this::event;
     }
 
-    boolean getsOff(List<Foe> all, double dt) {
+    private boolean getsOff(List<Foe> all, double dt) {
         if (mind.want != TitanMind.Want.OFF || mind.about == null) return false;
         Foe t = null;
         for (Foe f : all) if (f.who() == mind.about.id) t = f;
@@ -1462,7 +1417,7 @@ public final class TitanCombatController {
         return true;
     }
 
-    boolean shakes(Foe t, boolean hurts) {
+    private boolean shakes(Foe t, boolean hurts) {
         MoveLibrary.Move m = k.moves().get("shake");
         if (m == null || k.cannot(m) != null || ready.getOrDefault("shake", 0.0) > time)
             return false;
@@ -1471,21 +1426,19 @@ public final class TitanCombatController {
         return action != null;
     }
 
-    boolean stepsAway(Foe t) {
+    private boolean stepsAway(Foe t) {
         Vector3d way = away(k.centre(), t.pos(), 20 * s);
         double x = k.centre().x + way.x,
                 z = k.centre().z + way.z,
                 y = ground.top(x, z, k.groundY());
-        if (Double.isNaN(y)
-                || Math.abs(y - k.groundY()) > 6 * s
-                || nearSpawn(w, new Vector3d(x, y, z))) return false;
+        if (Double.isNaN(y) || Math.abs(y - k.groundY()) > 6 * s || !k.open(x, z)) return false;
         offWalks = time + TitanMind.n("off", "walks", 4) * Math.sqrt(s);
         k.faceWithin = 60;
         k.go(x, y, z, 0, 0);
         return true;
     }
 
-    boolean throwsDown(Foe t) {
+    private boolean throwsDown(Foe t) {
         ImprovisedAttacks.Plan p = k.dive(TitanEngine.rng);
         if (p == null) return false;
         Vector3d at =
@@ -1499,7 +1452,7 @@ public final class TitanCombatController {
         return onGuest;
     }
 
-    void liesOn(List<Foe> all, double dt) {
+    private void liesOn(List<Foe> all, double dt) {
         if (!k.lying()) {
             if (action == null) onGuest = false;
             return;
@@ -1523,13 +1476,13 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    ImprovisedAttacks.Plan body(Foe t) {
+    private ImprovisedAttacks.Plan body(Foe t) {
         List<ImprovisedAttacks.Plan> l = k.plans(t.pos(), true, ground, TitanEngine.rng);
         if (l.isEmpty()) return null;
         return onto(ImprovisedAttacks.pick(l, last, TitanEngine.rng), t.pos());
     }
 
-    ImprovisedAttacks.Plan onto(ImprovisedAttacks.Plan p, Vector3d at) {
+    private ImprovisedAttacks.Plan onto(ImprovisedAttacks.Plan p, Vector3d at) {
         if (!p.name().equals("roll")) return p;
         double left =
                 (at.x - k.middle().x) * Math.cos(k.yaw())
@@ -1538,7 +1491,7 @@ public final class TitanCombatController {
                 p.name(), p.move(), null, false, left > 0 ? -1 : 1, p.weight());
     }
 
-    void rids(Foe t, TitanMind.Touch how, double dt) {
+    private void rids(Foe t, TitanMind.Touch how, double dt) {
         watches(t);
         k.low = 0;
         if (offWalks > time) return;
@@ -1595,10 +1548,10 @@ public final class TitanCombatController {
                             action.move.name));
     }
 
-    double alone, bedTime, bedFar;
-    boolean toBed, sleepy;
+    private double alone, bedTime, bedFar;
+    private boolean toBed, sleepy;
 
-    boolean goesToBed(List<Foe> all, double dt) {
+    private boolean goesToBed(List<Foe> all, double dt) {
         RestingBedController b = root.bed;
         if (b == null
                 || b.stand == null
@@ -1685,7 +1638,7 @@ public final class TitanCombatController {
         return true;
     }
 
-    final Vector3d home = new Vector3d();
+    private final Vector3d home = new Vector3d();
 
     public Vector3d home() {
         return home;
@@ -1704,14 +1657,11 @@ public final class TitanCombatController {
         alone = 1e6;
     }
 
-    double senseWait, lazy, hole, holeAt = -99, touched = -99;
-    boolean startled, far, openHeart, inFight;
-
-    @Nullable TitanPart holeOn;
-
-    final Vector3d holeIn = new Vector3d();
-
-    final Map<PlayerRef, Vector3d> before = new HashMap<>();
+    private double senseWait, lazy, hole, holeAt = -99, touched = -99;
+    private boolean startled, far, openHeart, inFight;
+    @Nullable private TitanPart holeOn;
+    private final Vector3d holeIn = new Vector3d();
+    private final Map<PlayerRef, Vector3d> before = new HashMap<>();
 
     public boolean busy() {
         return action != null || waiting != null;
@@ -1721,11 +1671,11 @@ public final class TitanCombatController {
         return obeys || walksFor || time < ordered || root.following != null || waiting != null;
     }
 
-    double blow() {
+    private double blow() {
         return BaseProtectionRules.of(k.shape.kind, "blow", 16, s);
     }
 
-    boolean sheltered(Foe f) {
+    private boolean sheltered(Foe f) {
         BaseProtectionRules.Ban b = k.ban;
         if (b == null || b.none() || touch(f) != TitanMind.Touch.NONE) return false;
         double far = b.far(f.pos().x, f.pos().z);
@@ -1737,20 +1687,20 @@ public final class TitanCombatController {
                         || b.house(f.pos().x, f.pos().z) < blow());
     }
 
-    boolean spares(Foe t) {
+    private boolean spares(Foe t) {
         if (touch(t) != TitanMind.Touch.NONE || !BaseBoundaryGuard.spares(k, t.pos())) return false;
         pause = Math.max(pause, 1);
         return true;
     }
 
-    double runsTo(Vector3d at, double far) {
+    private double runsTo(Vector3d at, double far) {
         return k.ban == null || k.ban.none()
                 ? far
                 : Math.min(far, Math.max(6, k.ban.house(at.x, at.z) - 2));
     }
 
     @Nullable
-    Vector3d awayFrom(double far) {
+    private Vector3d awayFrom(double far) {
         Vector3d c = k.centre();
         BaseProtectionRules.Base b = k.ban == null ? null : k.ban.nearest(c.x, c.z);
         if (b == null) return null;
@@ -1764,7 +1714,7 @@ public final class TitanCombatController {
                     d = far * (i < 18 ? 1 : 0.6),
                     x = c.x + Math.sin(a) * d,
                     z = c.z + Math.cos(a) * d;
-            if (!k.open(x, z) || nearSpawn(w, new Vector3d(x, k.groundY(), z))) continue;
+            if (!k.open(x, z)) continue;
             if (!Double.isNaN(k.surface())) {
                 if (Double.isNaN(
                         OceanWaterAdapter.surface(
@@ -1827,7 +1777,7 @@ public final class TitanCombatController {
                 + (tactics.status().isEmpty() ? "" : " | " + tactics.status());
     }
 
-    static boolean dead(Foe f) {
+    private static boolean dead(Foe f) {
         return f.ref()
                 .getStore()
                 .getArchetype(f.ref())
@@ -1837,12 +1787,12 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    static Foe known(List<Foe> all, @Nullable TitanMind.Known a) {
+    private static Foe known(List<Foe> all, @Nullable TitanMind.Known a) {
         if (a != null) for (Foe f : all) if (f.who() == a.id && !f.creative()) return f;
         return null;
     }
 
-    void feels(Store<EntityStore> es, List<Foe> all, double dt) {
+    private void feels(Store<EntityStore> es, List<Foe> all, double dt) {
         boolean hollowsHunt = root.corrupted && HollowsEventManager.isFinalHunt(w);
         lazy += dt;
         if (!hollowsHunt && far && lazy < TitanMind.n("think", "farEvery", 1)) return;
@@ -1991,7 +1941,7 @@ public final class TitanCombatController {
         mind.think(passed, k.effort());
     }
 
-    void hears(@Nullable PlayerRef who, String what, Vector3d at, double d) {
+    private void hears(@Nullable PlayerRef who, String what, Vector3d at, double d) {
         double a = TitanEngine.rng.nextDouble() * Math.PI * 2,
                 off = 0.15 * d * TitanEngine.rng.nextDouble();
         Vector3d about = new Vector3d(at.x + Math.cos(a) * off, at.y + 1, at.z + Math.sin(a) * off);
@@ -2012,6 +1962,8 @@ public final class TitanCombatController {
         for (TitanPart p : TitanEngine.parts) {
             TitanCombatController f = p.fight;
             if (f == null || f.w != w || !f.lives()) continue;
+            if (f.k.asleep() && f.k.ban != null && !f.k.open(f.k.centre().x, f.k.centre().z))
+                continue;
             if (f.ears != null) {
                 if (who != null) {
                     double far = f.k.off(at);
@@ -2038,7 +1990,7 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    static MovementStates moves(Store<EntityStore> es, Ref<EntityStore> r) {
+    private static MovementStates moves(Store<EntityStore> es, Ref<EntityStore> r) {
         MovementStatesComponent m = es.getComponent(r, MovementStatesComponent.getComponentType());
         return m == null ? null : m.getMovementStates();
     }
@@ -2058,7 +2010,7 @@ public final class TitanCombatController {
         return q == null || q.getGameMode() == GameMode.Creative;
     }
 
-    static boolean armed(Store<EntityStore> es, Ref<EntityStore> r) {
+    private static boolean armed(Store<EntityStore> es, Ref<EntityStore> r) {
         Player q = es.getComponent(r, Player.getComponentType());
         if (q == null || q.getInventory() == null) return false;
         return !TitanPartDamageHandler.weaponId(
@@ -2068,7 +2020,8 @@ public final class TitanCombatController {
                 .equals("hand");
     }
 
-    static void struck(TitanPart p, int x, int y, int z, @Nullable Ref<EntityStore> by, double hp) {
+    private static void struck(
+            TitanPart p, int x, int y, int z, @Nullable Ref<EntityStore> by, double hp) {
         TitanPart root = TitanEngine.root(p);
         World w = TitanEngine.world;
         if (root.walker == null
@@ -2155,9 +2108,9 @@ public final class TitanCombatController {
         f.holeIn.set(at);
     }
 
-    double reeled = -99;
+    private double reeled = -99;
 
-    void reels(Vector3d way, double hp) {
+    private void reels(Vector3d way, double hp) {
         double much = hp / (TitanMind.n("flinch", "full", 250) * s * s * root.multiplier()),
                 flat = Math.hypot(way.x, way.z),
                 far = TitanMind.n("flinch", "stepBlocks", 4.5) * s;
@@ -2204,7 +2157,7 @@ public final class TitanCombatController {
                                         + " ground behind it is too steep"));
     }
 
-    boolean reachesForWound() {
+    private boolean reachesForWound() {
         if (holeOn == null
                 || hole < TitanMind.n("wound", "hp", 260) * s * root.multiplier()
                 || time - holeAt > 8
@@ -2249,7 +2202,7 @@ public final class TitanCombatController {
         return true;
     }
 
-    TitanBehavior.Around around() {
+    private TitanBehavior.Around around() {
         return new TitanBehavior.Around() {
             @Override
             public Vector3d home() {
@@ -2270,7 +2223,6 @@ public final class TitanCombatController {
                             z = k.centre().z + Math.cos(a) * d;
                     if (Math.hypot(x - home.x, z - home.z) > most
                             || !k.open(x, z)
-                            || nearSpawn(w, new Vector3d(x, k.groundY(), z))
                             || mind.bothers(x, z)) continue;
                     double y = ground.top(x, z, k.groundY());
                     if (Double.isNaN(y)) continue;
@@ -2311,7 +2263,6 @@ public final class TitanCombatController {
                                 && far
                                         > Math.hypot(k.centre().x - home.x, k.centre().z - home.z)
                                                 - 12 * s
-                        || nearSpawn(w, new Vector3d(x, k.groundY(), z))
                         || mind.bothers(x, z)) return false;
                 for (TitanPart p : TitanEngine.parts)
                     if (p.parent == null
@@ -2472,15 +2423,12 @@ public final class TitanCombatController {
         }
     }
 
-    double still;
+    private double still;
+    private final Vector3d stood = new Vector3d();
+    private double stoodYaw;
+    private boolean freed;
 
-    final Vector3d stood = new Vector3d();
-
-    double stoodYaw;
-
-    boolean freed;
-
-    void stands(double dt) {
+    private void stands(double dt) {
         Vector3d c = k.centre();
         boolean gets =
                 Math.hypot(c.x - stood.x, c.z - stood.z) > 2 * s
@@ -2508,7 +2456,7 @@ public final class TitanCombatController {
         freed = !freed;
     }
 
-    void tickCorePulse(Store<EntityStore> es, List<Foe> all, double dt) {
+    private void tickCorePulse(Store<EntityStore> es, List<Foe> all, double dt) {
         if (corePulseCd > 0) {
             corePulseCd -= dt;
             return;
@@ -2594,7 +2542,7 @@ public final class TitanCombatController {
         }
     }
 
-    boolean think(Foe t, double d, @Nullable Foe rider) {
+    private boolean think(Foe t, double d, @Nullable Foe rider) {
         if ((looked -= 1 / 30.0) > 0) {
             if (!k.ready() && !k.hasGoal) k.plant();
             return true;
@@ -2629,7 +2577,7 @@ public final class TitanCombatController {
         return true;
     }
 
-    void come(Foe t, double d) {
+    private void come(Foe t, double d) {
         boolean run = !blind && (k.sprint ? d > 30 * s : d > 42 * s);
         if (k.ready()) nothing += 0.25;
         k.go(
@@ -2641,7 +2589,7 @@ public final class TitanCombatController {
         k.sprint = run;
     }
 
-    List<Option> options(Foe t, double d, @Nullable Foe rider) {
+    private List<Option> options(Foe t, double d, @Nullable Foe rider) {
         List<Option> o = new ArrayList<>();
         double off =
                 Math.abs(
@@ -2747,7 +2695,7 @@ public final class TitanCombatController {
         return o;
     }
 
-    void stumble(Store<EntityStore> es) {
+    private void stumble(Store<EntityStore> es) {
         if (action != null && !action.aborted()) {
             TitanEngine.log(
                     "ATTACK " + root.name + ": " + action.move.name + " broken off, it stumbles");
@@ -2775,7 +2723,7 @@ public final class TitanCombatController {
         }
     }
 
-    void start(MoveLibrary.Move m, Foe t, boolean hurts) {
+    private void start(MoveLibrary.Move m, Foe t, boolean hurts) {
         if (m.with("tree", 0) > 0 && grove == null) {
             fetch(m, t, hurts);
             return;
@@ -2829,7 +2777,7 @@ public final class TitanCombatController {
                         hurts ? "" : ", harmless"));
     }
 
-    void start(
+    private void start(
             ImprovisedAttacks.Plan p, Foe t, boolean hurts, @Nullable ImprovisedAttacks.Slap slap) {
         KinematicRig.Limb l = p.limb();
         if (hurts && slap == null && spares(t)) return;
@@ -2871,7 +2819,7 @@ public final class TitanCombatController {
                         hurts ? "" : ", harmless"));
     }
 
-    String without() {
+    private String without() {
         StringBuilder b = new StringBuilder();
         for (TitanBody.Member m : k.members())
             for (KinematicRig.Bone x : m.bones())
@@ -2885,7 +2833,7 @@ public final class TitanCombatController {
         return b.toString();
     }
 
-    void waitMade(List<Foe> all, @Nullable Foe t, double dt) {
+    private void waitMade(List<Foe> all, @Nullable Foe t, double dt) {
         if (t == null || (waitingFor -= dt) < 0) {
             notStarted(
                     t == null
@@ -2950,7 +2898,7 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    Foe target(List<Foe> all, boolean creativeToo, double range) {
+    private Foe target(List<Foe> all, boolean creativeToo, double range) {
         if (k.head.alive()) return nearest(all, creativeToo, range);
         clue = senses.best(time);
         Vector3d p = clue == null ? null : clue.place();
@@ -2962,11 +2910,10 @@ public final class TitanCombatController {
         return Foe.guess(new Vector3d(guess));
     }
 
-    @Nullable Vector3d guess;
+    @Nullable private Vector3d guess;
+    private double guessUntil;
 
-    double guessUntil;
-
-    void eyes(List<Foe> all, double dt) {
+    private void eyes(List<Foe> all, double dt) {
         boolean was = blind;
         blind = !k.head.alive();
         if (blind != was || !knows) {
@@ -3032,12 +2979,12 @@ public final class TitanCombatController {
         }
     }
 
-    double skill() {
+    private double skill() {
         return k.learn.missing() ? k.learn.skill() : 1;
     }
 
     @Nullable
-    Vector3d spot(TitanPart p, Vector3d local) {
+    private Vector3d spot(TitanPart p, Vector3d local) {
         if (p.grid == null
                 || p.state != TitanPart.State.ATTACHED && p.state != TitanPart.State.HOVER
                 || TitanEngine.root(p) != root) return null;
@@ -3077,7 +3024,7 @@ public final class TitanCombatController {
         f.senses.add(SensorySystem.Kind.SHOT, false, f.time, f.skill(), () -> from);
     }
 
-    void feel(List<Foe> all) {
+    private void feel(List<Foe> all) {
         k.faceWithin = 22;
         if (pause > 0) return;
         clue = senses.best(time);
@@ -3134,7 +3081,7 @@ public final class TitanCombatController {
         TitanEngine.log("BLIND " + root.name + ": no clue, " + what + truth(all, any));
     }
 
-    static String truth(List<Foe> all, Vector3d at) {
+    private static String truth(List<Foe> all, Vector3d at) {
         double d = 1e9;
         for (Foe f : all) d = Math.min(d, f.pos().distance(at));
         return all.isEmpty()
@@ -3142,7 +3089,7 @@ public final class TitanCombatController {
                 : String.format(" (the nearest player is really %.1f blocks from there)", d);
     }
 
-    void onItself(Vector3d at) {
+    private void onItself(Vector3d at) {
         if (!k.ready()) {
             k.halt();
             k.plant();
@@ -3175,7 +3122,7 @@ public final class TitanCombatController {
         if (action != null) senses.used(c);
     }
 
-    void selfHit(Store<EntityStore> es, TitanAttack a) {
+    private void selfHit(Store<EntityStore> es, TitanAttack a) {
         if (MoveLibrary.rule("selfDamage", "on", 1) == 0) return;
         double r = MoveLibrary.rule("selfDamage", "radius", 3.2) * Math.max(0.7, s),
                 hp =
@@ -3204,7 +3151,7 @@ public final class TitanCombatController {
         }
     }
 
-    void begins(String name, Foe t, boolean hurts) {
+    private void begins(String name, Foe t, boolean hurts) {
         met = false;
         there = null;
         if (!hurts) return;
@@ -3232,11 +3179,10 @@ public final class TitanCombatController {
         }
     }
 
-    @Nullable double[] feint;
+    @Nullable private double[] feint;
+    private final Map<Object, Double> feinted = new HashMap<>();
 
-    final Map<Object, Double> feinted = new HashMap<>();
-
-    boolean feints(List<Foe> all) {
+    private boolean feints(List<Foe> all) {
         TitanMind.Known a = mind.about;
         if (mind.want != TitanMind.Want.WARN
                 || a == null
@@ -3279,7 +3225,7 @@ public final class TitanCombatController {
         return false;
     }
 
-    void aim(Foe t) {
+    private void aim(Foe t) {
         double y = k.yaw();
         if (there != null) {
             aim.set(there);
@@ -3291,7 +3237,7 @@ public final class TitanCombatController {
                 t.pos().z - wide[0] * Math.sin(y) + wide[1] * Math.cos(y));
     }
 
-    void play(Store<EntityStore> es, List<Foe> all, double dt) {
+    private void play(Store<EntityStore> es, List<Foe> all, double dt) {
         TitanAttack a = action;
         if (a.done) {
             if (!a.aborted()) k.learn.did("swing", wide[0] == 0 && wide[1] == 0);
@@ -3501,17 +3447,14 @@ public final class TitanCombatController {
         }
     }
 
-    @Nullable PlayerRef held;
-
-    double heldFor, heldHurt;
-
-    boolean heldSoft;
-
-    final Vector3d grip = new Vector3d(), gripMoves = new Vector3d();
-
-    static final Map<java.util.UUID, Long> soft = new java.util.concurrent.ConcurrentHashMap<>();
-
-    static final Map<java.util.UUID, Long> dropped = new java.util.concurrent.ConcurrentHashMap<>();
+    @Nullable private PlayerRef held;
+    private double heldFor, heldHurt;
+    private boolean heldSoft;
+    private final Vector3d grip = new Vector3d(), gripMoves = new Vector3d();
+    private static final Map<java.util.UUID, Long> soft =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<java.util.UUID, Long> dropped =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     public static double mostFall(java.util.UUID id) {
         Long t = dropped.remove(id);
@@ -3526,7 +3469,7 @@ public final class TitanCombatController {
         return false;
     }
 
-    boolean seizes(Foe f) {
+    private boolean seizes(Foe f) {
         if (f.creative()
                 || f.who() == null
                 || InteriorRoomManager.inside(f.who())
@@ -3548,7 +3491,7 @@ public final class TitanCombatController {
         return true;
     }
 
-    void carries(Store<EntityStore> es, List<Foe> all, TitanAttack a, double dt) {
+    private void carries(Store<EntityStore> es, List<Foe> all, TitanAttack a, double dt) {
         Foe f = null;
         for (Foe g : all) if (g.who() == held) f = g;
         heldFor += dt;
@@ -3589,7 +3532,7 @@ public final class TitanCombatController {
         speeds(es, f.ref(), v);
     }
 
-    void letsGo(String why) {
+    private void letsGo(String why) {
         PlayerRef p = held;
         held = null;
         Ref<EntityStore> r = p.getReference();
@@ -3620,7 +3563,7 @@ public final class TitanCombatController {
                             gripMoves.x * 0.5, Math.min(2, gripMoves.y * 0.3), gripMoves.z * 0.5));
     }
 
-    static void speeds(Store<EntityStore> es, Ref<EntityStore> who, Vector3d v) {
+    private static void speeds(Store<EntityStore> es, Ref<EntityStore> who, Vector3d v) {
         com.hypixel.hytale.server.core.modules.physics.component.Velocity q =
                 es.getComponent(
                         who,
@@ -3629,7 +3572,7 @@ public final class TitanCombatController {
         if (q != null) q.addInstruction(v, null, ChangeVelocityType.Set);
     }
 
-    void flatten() {
+    private void flatten() {
         if (MoveLibrary.rule("crater", "on", 1) == 0) return;
         Vector3d face = k.face(),
                 hips = k.hips(),
@@ -3669,7 +3612,7 @@ public final class TitanCombatController {
                 });
     }
 
-    boolean popOrderQueue() {
+    private boolean popOrderQueue() {
         while (!orderQueue.isEmpty()) {
             QueuedOrder next = orderQueue.pollFirst();
             String mv = next.move();
@@ -3712,7 +3655,7 @@ public final class TitanCombatController {
         return false;
     }
 
-    void finish() {
+    private void finish() {
         dropSlab();
         ticks();
         if (action != null && (action.move.name.equals("roll") || action.move.name.equals("drop")))
@@ -3753,13 +3696,13 @@ public final class TitanCombatController {
                             root.name, pause, tactics.reason, met ? "hit" : "missed"));
     }
 
-    void ticks() {
+    private void ticks() {
         if (meter != null)
             TitanEngine.log("TICKS " + root.name + ", " + last + ": " + meter.close());
         meter = null;
     }
 
-    void notStarted(String why) {
+    private void notStarted(String why) {
         TitanEngine.log("FIGHT " + root.name + ": " + waiting + " not started, " + why);
         if (waitReply != null)
             waitReply.accept(root.name + ": " + waiting + " not started, " + why);
@@ -3767,7 +3710,7 @@ public final class TitanCombatController {
         waitReply = null;
     }
 
-    void started(String move) {
+    private void started(String move) {
         if (waitReply != null) waitReply.accept(root.name + ": " + move + " now");
         waitReply = null;
     }
@@ -3784,7 +3727,7 @@ public final class TitanCombatController {
         life.stop();
     }
 
-    void event(String what) {
+    private void event(String what) {
         TitanAttack a = action;
         Store<EntityStore> es = w.getEntityStore().getStore();
         Vector3d fist = new Vector3d(a.tip()), strike = new Vector3d(a.strike);
@@ -4109,7 +4052,7 @@ public final class TitanCombatController {
         }
     }
 
-    void emberShower(FlyingBody fl, TitanAttack a, boolean hurts) {
+    private void emberShower(FlyingBody fl, TitanAttack a, boolean hurts) {
         double q = Math.sqrt(s),
                 wide = a.move.with("wide", 14) * s,
                 r = a.move.with("burst", 3) * q + 1;
@@ -4134,7 +4077,7 @@ public final class TitanCombatController {
         }
     }
 
-    void ashCloud(Store<EntityStore> es, TitanAttack a, boolean hurts) {
+    private void ashCloud(Store<EntityStore> es, TitanAttack a, boolean hurts) {
         double q = Math.sqrt(s),
                 r = a.move.with("cloudR", 16) * s + 2,
                 ahead = a.move.with("cloudAhead", 18) * s,
@@ -4205,7 +4148,7 @@ public final class TitanCombatController {
                     String.format("ATTACK %s: its ash cloud blinds and slows %d", root.name, n));
     }
 
-    void snowSpray(Store<EntityStore> es, LynxStrike a, boolean hurts) {
+    private void snowSpray(Store<EntityStore> es, LynxStrike a, boolean hurts) {
         double q = Math.sqrt(s),
                 r = a.move.with("sprayR", 9) * s + 2,
                 high = a.move.with("sprayHigh", 10) * s;
@@ -4281,7 +4224,7 @@ public final class TitanCombatController {
                     String.format("ATTACK %s: its kicked snow blinds and slows %d", root.name, n));
     }
 
-    void blasts(Vector3d at, double r, String what, boolean hurts) {
+    private void blasts(Vector3d at, double r, String what, boolean hurts) {
         Store<EntityStore> es = w.getEntityStore().getStore();
         Set<Object> done = new HashSet<>();
         for (Foe f : anybody(es, at, r + 2))
@@ -4289,7 +4232,7 @@ public final class TitanCombatController {
                 hurt(es, f, what, away(f.pos(), at, knock(what)).add(0, 6, 0), hurts);
     }
 
-    void erupts(Vector3d c) {
+    private void erupts(Vector3d c) {
         Store<EntityStore> es = w.getEntityStore().getStore();
         boolean may = !tame && mind.mayHurt;
         double q = Math.sqrt(s), r = MoveLibrary.rule("eruption", "reach", 9) * s;
@@ -4343,11 +4286,10 @@ public final class TitanCombatController {
                         root.name, n, bombs));
     }
 
-    final List<Vector3d> spots = new ArrayList<>();
+    private final List<Vector3d> spots = new ArrayList<>();
+    private final List<ThrownBoulder> loose = new ArrayList<>();
 
-    final List<ThrownBoulder> loose = new ArrayList<>();
-
-    double roof(double x, double from, double z, int far) {
+    private double roof(double x, double from, double z, int far) {
         for (int y = (int) Math.floor(from); y < from + far; y++) {
             int id = TitanEngine.worldBlock(w, (int) Math.floor(x), y, (int) Math.floor(z));
             if (id == Integer.MIN_VALUE) return Double.NaN;
@@ -4356,7 +4298,7 @@ public final class TitanCombatController {
         return Double.NaN;
     }
 
-    void crumbles(Store<EntityStore> es, Vector3d at) {
+    private void crumbles(Store<EntityStore> es, Vector3d at) {
         spots.clear();
         double wide = MoveLibrary.rule("shed", "wide", 2.4) * s,
                 apart = MoveLibrary.rule("shed", "spread", 9) * s,
@@ -4393,7 +4335,7 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    List<int[]> spike(SleepingTitanManager.Eye eye, Vector3d at, double wide, double deep) {
+    private List<int[]> spike(SleepingTitanManager.Eye eye, Vector3d at, double wide, double deep) {
         List<int[]> out = new ArrayList<>();
         int R = (int) Math.ceil(wide * 1.15),
                 cx = (int) Math.floor(at.x),
@@ -4422,7 +4364,7 @@ public final class TitanCombatController {
         return out;
     }
 
-    void loosens(Store<EntityStore> es, String move, boolean hurts) {
+    private void loosens(Store<EntityStore> es, String move, boolean hurts) {
         double wide = Math.max(1.5, MoveLibrary.rule("shed", "wide", 2.4) * s),
                 deep = Math.max(3, MoveLibrary.rule("shed", "deep", 5) * s);
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
@@ -4463,23 +4405,19 @@ public final class TitanCombatController {
         TitanEngine.log("ATTACK " + root.name + ": shakes " + n + " piece(s) of the roof loose");
     }
 
-    @Nullable MoveLibrary.Move fetching;
+    @Nullable private MoveLibrary.Move fetching;
+    @Nullable private PlayerRef fetchFor;
+    private boolean fetchHurts;
+    private double fetchLeft, woodsAt = -1e9;
+    @Nullable private Vector3d grove, fetchAt, woodsNear;
+    private final Set<Long> badWood = new HashSet<>();
 
-    @Nullable PlayerRef fetchFor;
-
-    boolean fetchHurts;
-
-    double fetchLeft, woodsAt = -1e9;
-    @Nullable Vector3d grove, fetchAt, woodsNear;
-
-    final Set<Long> badWood = new HashSet<>();
-
-    static long woodKey(Vector3d v) {
+    private static long woodKey(Vector3d v) {
         return TitanShape.key((int) Math.floor(v.x), 0, (int) Math.floor(v.z));
     }
 
     @Nullable
-    Vector3d wood(MoveLibrary.Move m) {
+    private Vector3d wood(MoveLibrary.Move m) {
         if (time - woodsAt < 1.5) return woodsNear;
         woodsAt = time;
         woodsNear = null;
@@ -4527,7 +4465,7 @@ public final class TitanCombatController {
         return woodsNear;
     }
 
-    void fetch(MoveLibrary.Move m, Foe t, boolean hurts) {
+    private void fetch(MoveLibrary.Move m, Foe t, boolean hurts) {
         woodsAt = -1e9;
         Vector3d g = wood(m);
         if (g == null) {
@@ -4552,7 +4490,7 @@ public final class TitanCombatController {
                         Math.hypot(g.x - k.centre().x, g.z - k.centre().z)));
     }
 
-    void fetches(List<Foe> all, double dt) {
+    private void fetches(List<Foe> all, double dt) {
         MoveLibrary.Move m = fetching;
         Foe t = null;
         for (Foe f : all) if (f.who() != null && f.who() == fetchFor) t = f;
@@ -4609,7 +4547,7 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    List<int[]> tree(Vector3d at, double reach, int most) {
+    private List<int[]> tree(Vector3d at, double reach, int most) {
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
         BurrowController.Put made = PlayerClaimTracker.put(w);
         List<int[]> touched = new ArrayList<>();
@@ -4666,7 +4604,7 @@ public final class TitanCombatController {
         return null;
     }
 
-    void rains(Store<EntityStore> es, MoveLibrary.Move m, boolean hurts) {
+    private void rains(Store<EntityStore> es, MoveLibrary.Move m, boolean hurts) {
         Vector3d crown = new Vector3d(k.head.pos);
         int n = (int) m.with("pieces", 6);
         double wide = m.with("wide", 12) * s;
@@ -4767,7 +4705,8 @@ public final class TitanCombatController {
                 "ATTACK " + root.name + ": shakes its crown, " + made + " pieces come down");
     }
 
-    void lets(TitanPart p, List<int[]> world, double r, String move, boolean hurts, int tries) {
+    private void lets(
+            TitanPart p, List<int[]> world, double r, String move, boolean hurts, int tries) {
         TitanEngine.later(
                 w,
                 1,
@@ -4789,11 +4728,12 @@ public final class TitanCombatController {
                 });
     }
 
-    static final Map<String, Integer> rainIds = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, Integer> rainIds =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Set<String> rainMissing =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    static final Set<String> rainMissing = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    void falls(ThrownBoulder b, double r, String move, boolean hurts) {
+    private void falls(ThrownBoulder b, double r, String move, boolean hurts) {
         double turn = TitanEngine.rng.nextDouble() * 6, spin = 0.5 * TitanEngine.rng.nextDouble();
         DebrisPhysicsManager f =
                 DebrisPhysicsManager.thrown(
@@ -4816,7 +4756,8 @@ public final class TitanCombatController {
         f.tick(es);
     }
 
-    static boolean mayChange(World w, SleepingTitanManager.Eye eye, int x, int y, int z, int id) {
+    private static boolean mayChange(
+            World w, SleepingTitanManager.Eye eye, int x, int y, int z, int id) {
         return SleepingTitanManager.unbreakable(w, Set.of(id)) == null
                 && mayChange(w, eye, x, y, z);
     }
@@ -4840,7 +4781,8 @@ public final class TitanCombatController {
         }
     }
 
-    static int earthTop(World w, SleepingTitanManager.Eye eye, int x, int z, int from, int to) {
+    private static int earthTop(
+            World w, SleepingTitanManager.Eye eye, int x, int z, int from, int to) {
         for (int y = from; y >= to; y--) {
             int id = TitanEngine.worldBlock(w, x, y, z);
             if (!TitanEngine.isSolid(id)) continue;
@@ -4861,7 +4803,7 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    List<int[]> bowl(Vector3d at, double radius, double depth) {
+    private List<int[]> bowl(Vector3d at, double radius, double depth) {
         if (nearSpawn(w, at)) return null;
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
         List<int[]> out = new ArrayList<>();
@@ -4906,7 +4848,7 @@ public final class TitanCombatController {
         SafeExecutor.on(w, () -> crater(at));
     }
 
-    void crater(Vector3d at) {
+    private void crater(Vector3d at) {
         if (MoveLibrary.rule("crater", "on", 1) == 0) return;
         double r =
                 Math.min(
@@ -4971,7 +4913,7 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    List<int[]> rock(Vector3d at, double radius, double depth) {
+    private List<int[]> rock(Vector3d at, double radius, double depth) {
         if (nearSpawn(w, at)) return null;
         SleepingTitanManager.Eye eye = new SleepingTitanManager.Eye(w);
         List<int[]> out = new ArrayList<>();
@@ -5035,7 +4977,7 @@ public final class TitanCombatController {
         return best;
     }
 
-    void dig(Store<EntityStore> es, TitanAttack a) {
+    private void dig(Store<EntityStore> es, TitanAttack a) {
         if (a != action || a.aborted()) return;
         Vector3d at = new Vector3d(a.strike);
         double r = a.size;
@@ -5153,7 +5095,7 @@ public final class TitanCombatController {
                 });
     }
 
-    void throwIt() {
+    private void throwIt() {
         ThrownBoulder p = slab;
         TitanAttack a = action;
         slab = null;
@@ -5239,16 +5181,16 @@ public final class TitanCombatController {
         f.tick(es);
     }
 
-    final Vector3d handWay = new Vector3d(), handWas = new Vector3d();
+    private final Vector3d handWay = new Vector3d(), handWas = new Vector3d();
 
-    void dropSlab() {
+    private void dropSlab() {
         ThrownBoulder p = slab;
         if (p != null && !p.ready) return;
         slab = null;
         dropBoulder(p);
     }
 
-    void dropBoulder(@Nullable ThrownBoulder p) {
+    private void dropBoulder(@Nullable ThrownBoulder p) {
         if (p != null) p.releaseRiders(w, w.getEntityStore().getStore(), null);
         if (p == null || p.chunks.stream().noneMatch(c -> c.state == TitanPart.State.ATTACHED))
             return;
@@ -5264,7 +5206,7 @@ public final class TitanCombatController {
                 MoveLibrary.rule("slab", "gravity", 48));
     }
 
-    void shakeOff(Store<EntityStore> es, List<Foe> all, double dt) {
+    private void shakeOff(Store<EntityStore> es, List<Foe> all, double dt) {
         if ((shakeAgain -= dt) > 0) return;
         shakeAgain = 0.45;
         for (Foe f : all) {
@@ -5309,7 +5251,7 @@ public final class TitanCombatController {
         }
     }
 
-    boolean onLedge(TitanPart p, Vector3d feet) {
+    private boolean onLedge(TitanPart p, Vector3d feet) {
         String n = p.name.substring(p.name.lastIndexOf('.') + 1);
         for (LedgeNavigator.Step t : k.shape.route) {
             if (!t.part().name.equals(n)) continue;
@@ -5327,7 +5269,7 @@ public final class TitanCombatController {
         return false;
     }
 
-    void frosts(Store<EntityStore> es, TitanAttack a, boolean hurts) {
+    private void frosts(Store<EntityStore> es, TitanAttack a, boolean hurts) {
         if (!hurts || !(k instanceof WhaleBody wh)) return;
         com.hypixel.hytale.server.core.asset.type.entityeffect.config.EntityEffect chill =
                 com.hypixel.hytale.server.core.asset.type.entityeffect.config.EntityEffect
@@ -5396,7 +5338,7 @@ public final class TitanCombatController {
         return l;
     }
 
-    static List<Foe> beasts(Store<EntityStore> es, Vector3d at, double r) {
+    private static List<Foe> beasts(Store<EntityStore> es, Vector3d at, double r) {
         List<Foe> l = new ArrayList<>();
         beasts(es, at, r, (e, p) -> l.add(new Foe(null, e, p, false, true, 0)));
         return l;
@@ -5440,7 +5382,7 @@ public final class TitanCombatController {
     }
 
     @Nullable
-    Foe nearest(List<Foe> all, boolean creativeToo, double range) {
+    private Foe nearest(List<Foe> all, boolean creativeToo, double range) {
         Foe best = null;
         for (Foe f : all) {
             if (f.creative() && !creativeToo) continue;
@@ -5524,7 +5466,7 @@ public final class TitanCombatController {
         burns(es, f.ref(), what);
     }
 
-    void burns(Store<EntityStore> es, @Nullable Ref<EntityStore> who, String what) {
+    private void burns(Store<EntityStore> es, @Nullable Ref<EntityStore> who, String what) {
         double fr = MoveLibrary.of("burns", what, 0);
         if (fr <= 0 || who == null) return;
         SafeExecutor.on(
@@ -5580,7 +5522,7 @@ public final class TitanCombatController {
         }
     }
 
-    void push(Store<EntityStore> es, Foe f, Vector3d v) {
+    private void push(Store<EntityStore> es, Foe f, Vector3d v) {
         if (f.creative() || test && f.who() != null) return;
         shove(w, es, f.ref(), v);
         Vector3d at = new Vector3d(f.pos());
@@ -5602,5 +5544,5 @@ public final class TitanCombatController {
         });
     }
 
-    final List<java.util.function.BooleanSupplier> thrown = new ArrayList<>();
+    private final List<java.util.function.BooleanSupplier> thrown = new ArrayList<>();
 }

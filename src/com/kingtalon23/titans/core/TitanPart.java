@@ -1,7 +1,5 @@
 package com.kingtalon23.titans.core;
 
-import static com.kingtalon23.titans.core.TitanEngine.*;
-
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection;
@@ -46,7 +44,7 @@ public final class TitanPart {
         DEBRIS_STANDARD
     }
 
-    static PartRole inferRole(String name, @Nullable TitanPart parent, int blockCount) {
+    public static PartRole inferRole(String name, @Nullable TitanPart parent, int blockCount) {
         if (parent != null) return PartRole.TITAN_CORE;
         if (name == null) return PartRole.TITAN_CORE;
         if (name.startsWith("dtv2_")
@@ -154,7 +152,7 @@ public final class TitanPart {
 
     public String settledInfo = "";
 
-    TitanPart(
+    public TitanPart(
             String name,
             TitanPart parent,
             Vector3d offset,

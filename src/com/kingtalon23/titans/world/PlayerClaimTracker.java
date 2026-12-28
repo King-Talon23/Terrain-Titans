@@ -8,6 +8,7 @@ import com.hypixel.hytale.component.query.Query;
 import com.hypixel.hytale.component.system.EntityEventSystem;
 import com.hypixel.hytale.server.core.event.events.ecs.BreakBlockEvent;
 import com.hypixel.hytale.server.core.event.events.ecs.PlaceBlockEvent;
+import com.hypixel.hytale.server.core.event.events.ecs.UseBlockEvent;
 import com.hypixel.hytale.server.core.modules.block.BlockModule;
 import com.hypixel.hytale.server.core.modules.interaction.components.PlacedByInteractionComponent;
 import com.hypixel.hytale.server.core.universe.world.World;
@@ -23,8 +24,6 @@ import org.joml.Vector3d;
 import org.joml.Vector3i;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -126,7 +125,12 @@ public final class PlayerClaimTracker {
         if (d != null) {
             d.placed.remove(x, y, z);
             d.old.remove(x, y, z);
+            d.bases.unclaimBed(x, y, z);
         }
+    }
+
+    static void claimBed(World w, int x, int y, int z) {
+        den(w).bases.claimBed(x, y, z);
     }
 
     static boolean in(World w, int cx, int cz) {
@@ -152,42 +156,7 @@ public final class PlayerClaimTracker {
 
     public static BaseProtectionRules.Ban ban(
             World w, TitanSpecies k, double scale, TitanPart self) {
-        BaseProtectionRules.Ban b = ban(w, k, scale);
-        if (b == NONE) return b;
-        List<BaseProtectionRules.Base> isles = new ArrayList<>();
-        StringBuilder key = new StringBuilder().append(System.identityHashCode(b));
-        for (TitanPart p : TitanEngine.parts) {
-            if (p.parent != null
-                    || p == self
-                    || p.lid != null
-                    || p.dying != null
-                    || p.walker == null) continue;
-            String t =
-                    p.name.lastIndexOf('.') < 0
-                            ? p.name
-                            : p.name.substring(0, p.name.lastIndexOf('.'));
-            if (!TitanHomeStore.lives(t)) continue;
-            double r = 0.7 * p.walker.shape.reach(),
-                    x = Math.round(p.pos.x / 8) * 8,
-                    z = Math.round(p.pos.z / 8) * 8;
-            double[] h = new double[8];
-            for (int i = 0; i < 8; i++)
-                h[i] = x * BaseProtectionRules.Eight.X[i] + z * BaseProtectionRules.Eight.Z[i] + r;
-            BaseProtectionRules.Base q = new BaseProtectionRules.Base(h);
-            q.blocks = 1;
-            q.why = "somebody lives on " + t;
-            isles.add(q);
-            key.append(';').append(t).append(x).append(',').append(z);
-        }
-        if (isles.isEmpty()) return b;
-        BaseProtectionRules.Ban c = moving.get(key.toString());
-        if (c == null) {
-            if (moving.size() > 64) moving.clear();
-            List<BaseProtectionRules.Base> all = new ArrayList<>(b.bases);
-            all.addAll(isles);
-            moving.put(key.toString(), c = new BaseProtectionRules.Ban(all, b.berth, b.round, -1));
-        }
-        return c;
+        return ban(w, k, scale);
     }
 
     private static final Map<String, BaseProtectionRules.Ban> moving =
@@ -276,12 +245,19 @@ public final class PlayerClaimTracker {
                     });
         d.saved = t;
         boolean late = d.bases.clock - d.aged > 120;
-        if ((d.placed.dirty() || late && !d.placed.none()) && (d.write == null || d.write.isDone()))
+        if ((d.placed.dirty()
+                        || d.bases.bedsDirty()
+                        || late && (!d.placed.none() || d.bases.hasClaimedBeds()))
+                && (d.write == null || d.write.isDone()))
             d.write = CompletableFuture.runAsync(() -> write(w, d, late));
     }
 
     private static void write(World w, @Nullable Den d, boolean all) {
-        if (d == null || d.placed.none() && !d.placed.dirty()) return;
+        if (d == null
+                || (d.placed.none()
+                        && !d.placed.dirty()
+                        && !d.bases.hasClaimedBeds()
+                        && !d.bases.bedsDirty())) return;
         try {
             if (d.placed.dirty()) d.placed.save(dir(w));
             d.bases.save(dir(w));
@@ -488,13 +464,57 @@ public final class PlayerClaimTracker {
                 TitanHomeStore.touched(w, ev.getChunkGrid(), ev.getTargetBlock());
             if (ev.isCancelled() || ev.getChunkGrid() != w.getChunkStore()) return;
             Vector3i a = new Vector3i(ev.getTargetBlock());
-            if (of(w).has(a.x, a.y, a.z))
+            if (of(w).has(a.x, a.y, a.z) || den(w).bases.hasClaimedBedAt(a.x, a.y, a.z))
                 later(
                         w,
                         () -> {
                             if (TitanEngine.worldBlock(w, a.x, a.y, a.z) == 0)
                                 forget(w, a.x, a.y, a.z);
                         });
+        }
+    }
+
+    public static final class ClaimBed extends EntityEventSystem<EntityStore, UseBlockEvent.Pre> {
+        public ClaimBed() {
+            super(UseBlockEvent.Pre.class);
+        }
+
+        @Nullable
+        @Override
+        public Query<EntityStore> getQuery() {
+            return Archetype.empty();
+        }
+
+        @Override
+        public void handle(
+                int index,
+                @Nonnull ArchetypeChunk<EntityStore> chunk,
+                @Nonnull Store<EntityStore> store,
+                @Nonnull CommandBuffer<EntityStore> buffer,
+                @Nonnull UseBlockEvent.Pre ev) {
+            World w = store.getExternalData().getWorld();
+            if (ev.isCancelled()
+                    || ev.getChunkGrid() != w.getChunkStore()
+                    || ev.getBlockType() == null) return;
+            if (kind(ev.getBlockType().getId()) != BlockMarkSet.BED) return;
+            Vector3i a = new Vector3i(ev.getTargetBlock());
+            later(
+                    w,
+                    () -> {
+                        if (ev.isCancelled()) return;
+                        int id = TitanEngine.worldBlock(w, a.x, a.y, a.z);
+                        if (id > 0 && kind(id) == BlockMarkSet.BED) {
+                            claimBed(w, a.x, a.y, a.z);
+                            TitanEngine.log(
+                                    "BED CLAIMED at "
+                                            + a.x
+                                            + " "
+                                            + a.y
+                                            + " "
+                                            + a.z
+                                            + " (will repel Titans >= 150b after 1 full day)");
+                        }
+                    });
         }
     }
 

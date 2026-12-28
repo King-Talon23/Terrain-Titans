@@ -121,6 +121,7 @@ public class TitansPlugin extends JavaPlugin {
         entities.registerSystem(new TitanPartDamageHandler.OnAttack());
         entities.registerSystem(new PlayerClaimTracker.OnPlace());
         entities.registerSystem(new PlayerClaimTracker.OnBreak());
+        entities.registerSystem(new PlayerClaimTracker.ClaimBed());
         entities.registerSystem(new RidingStateStore.Beds());
         entities.registerSystem(new ProjectileManager.OnLaunch());
         entities.registerSystem(new InteriorRoomManager.Safe());

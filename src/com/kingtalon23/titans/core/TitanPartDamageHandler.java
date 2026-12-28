@@ -2,7 +2,6 @@ package com.kingtalon23.titans.core;
 
 import static com.kingtalon23.titans.core.TitanEngine.*;
 import static com.kingtalon23.titans.core.TitanPart.*;
-import static com.kingtalon23.titans.core.TitanTestArenaBuilder.*;
 
 import com.hypixel.hytale.component.Archetype;
 import com.hypixel.hytale.component.ArchetypeChunk;
@@ -64,12 +63,9 @@ import javax.annotation.Nullable;
 
 public final class TitanPartDamageHandler {
     static final long VANILLA_HEAL_DELAY_S = 5;
-
     static final float VANILLA_HEAL_PER_S = 0.1f;
-
-    static Field healthField;
-
-    static boolean healthFieldTried;
+    private static Field healthField;
+    private static boolean healthFieldTried;
 
     public record SelfHit(int broken, int touched, double hp, int neck) {}
 
@@ -271,7 +267,6 @@ public final class TitanPartDamageHandler {
         if (n == 0) reply.accept("no titan");
     }
 
-    @Nullable
     static Ref<ChunkStore> target(TitanPart p, int lx, int ly, int lz, Consumer<String> reply) {
         if (p == null) {
             reply.accept("no such part; /titan info lists them");
@@ -586,10 +581,8 @@ public final class TitanPartDamageHandler {
     }
 
     public static final int SWING_TICKS = 20;
-
     public static final Map<Ref<EntityStore>, Long> swings = new HashMap<>();
-
-    static boolean swinging;
+    private static boolean swinging;
 
     public static String weaponId(@Nullable ItemStack stack) {
         try {
@@ -738,7 +731,7 @@ public final class TitanPartDamageHandler {
                 });
     }
 
-    static int strike(
+    private static int strike(
             World w,
             Store<EntityStore> es,
             Ref<EntityStore> player,
@@ -833,7 +826,7 @@ public final class TitanPartDamageHandler {
         return broke ? 2 : 1;
     }
 
-    static void bites(
+    private static void bites(
             Store<EntityStore> es,
             Ref<EntityStore> player,
             TitanPart p,
@@ -863,7 +856,7 @@ public final class TitanPartDamageHandler {
         CameraQuakeEffects.kick(who, shake, kick);
     }
 
-    static java.util.function.Function<Vector3i, TitanBladeGeometry.Kind> kinds(
+    private static java.util.function.Function<Vector3i, TitanBladeGeometry.Kind> kinds(
             TitanPart p, @Nullable Vector3i struck) {
         return v -> {
             if (p.isHeart(v.x, v.y, v.z)) return TitanBladeGeometry.Kind.HEART;
@@ -878,9 +871,9 @@ public final class TitanPartDamageHandler {
         };
     }
 
-    record Cut(TitanPart p, List<Vector3i> cells) {}
+    private record Cut(TitanPart p, List<Vector3i> cells) {}
 
-    static final class Slice {
+    private static final class Slice {
         World w;
         Ref<EntityStore> player;
         String itemId, name, how;
@@ -895,7 +888,6 @@ public final class TitanPartDamageHandler {
     }
 
     static final List<Slice> slices = new ArrayList<>();
-
     static boolean slicing;
 
     static Vector3d place(TitanPart p, Vector3i c) {
@@ -903,7 +895,7 @@ public final class TitanPartDamageHandler {
                 .add(p.pos);
     }
 
-    static void slice(
+    private static void slice(
             World w,
             Store<EntityStore> es,
             Ref<EntityStore> player,
@@ -1038,7 +1030,7 @@ public final class TitanPartDamageHandler {
         slices.add(s);
     }
 
-    static void run(
+    private static void run(
             List<Cut> out,
             TitanPart p,
             TitanBladeGeometry.Lay l,
@@ -1223,7 +1215,7 @@ public final class TitanPartDamageHandler {
         }
     }
 
-    static Vector3i struckFace(
+    private static Vector3i struckFace(
             Store<EntityStore> es, Ref<EntityStore> player, TitanPart p, Vector3i at) {
         TransformComponent t =
                 player.isValid()
